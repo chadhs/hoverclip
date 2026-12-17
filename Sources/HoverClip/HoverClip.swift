@@ -5,6 +5,7 @@ import ApplicationServices
 @MainActor
 final class HoverClip: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
+    private let launchAtLogin = LaunchAtLogin()
     private let panel = ActionPanel()
     private let reader = DispatchQueue(label: "HoverClip.selection", qos: .userInitiated)
     private var permissionTimer: Timer?
@@ -54,6 +55,8 @@ final class HoverClip: NSObject, NSApplicationDelegate {
             permissionTimer = Timer.scheduledTimer(timeInterval: 2, target: self,
                 selector: #selector(permissionChanged), userInfo: nil, repeats: true)
         }
+        menu.addItem(launchAtLogin.makeMenuItem())
+        menu.addItem(.separator())
         menu.addItem(withTitle: "Quit HoverClip", action: #selector(NSApplication.terminate(_:)),
                      keyEquivalent: "q")
         statusItem.menu = menu

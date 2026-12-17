@@ -20,6 +20,8 @@ Run `make` from the repository root. In Finder, copy `build/HoverClip.app` to `/
 
 When prompted, enable HoverClip under **System Settings → Privacy & Security → Accessibility**. The menu bar’s **Enable Accessibility…** item opens the same pane. HoverClip checks for the change automatically.
 
+To start HoverClip automatically when you sign in, click its menu bar icon and choose **Launch at Login**. A checkmark means it’s enabled. Choose it again to turn it off. If macOS requires approval, HoverClip opens Login Items in System Settings.
+
 Try it in TextEdit with `Meet me at example.com`. Select the whole sentence to see all five actions. Select just `Meet me` and the link button disappears.
 
 ### Missing menu bar icon
