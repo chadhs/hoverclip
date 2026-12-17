@@ -16,16 +16,17 @@ Drag to select, double-click a word, or Shift-click to extend a selection. Click
 
 You'll need macOS 13 or later and Swift 5.9 or later from Xcode or the Command Line Tools. There are no external packages.
 
-```sh
-make
-open build/HoverClip.app
-```
-
-To keep HoverClip in Applications, move the built app there before opening it for the first time.
+Run `make` from the repository root. In Finder, copy `build/HoverClip.app` to `/Applications` and open it there. HoverClip runs in the menu bar without a Dock icon.
 
 When prompted, enable HoverClip under **System Settings → Privacy & Security → Accessibility**. The menu bar’s **Enable Accessibility…** item opens the same pane. HoverClip checks for the change automatically.
 
 Try it in TextEdit with `Meet me at example.com`. Select the whole sentence to see all five actions. Select just `Meet me` and the link button disappears.
+
+### Missing menu bar icon
+
+On recent macOS versions, check **System Settings → Menu Bar → Allow in the Menu Bar** and enable HoverClip.
+
+On macOS 27, [Thaw can hide apps launched outside `/Applications`](https://github.com/thaw-app/Thaw/issues/1374) from both the menu bar and the Thaw Bar. If you opened HoverClip from the build folder, quit it in Activity Monitor, then open the copy in `/Applications`. The icon can take a minute or two to appear.
 
 ## Privacy and compatibility
 
