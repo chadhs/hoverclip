@@ -1,7 +1,9 @@
-# HoverClip app icon
+# HoverClip icon
 
-[Source PNG](../Resources/HoverClip.png) created with the built-in OpenAI image generation tool. The build uses macOS `sips` and `iconutil` to package the artwork at each required resolution.
+<img src="../Resources/HoverClip.svg" alt="A white toolbar above Aa on a mint selection" width="180">
 
-## Design prompt
+The [SVG](../Resources/HoverClip.svg) has three groups for the toolbar, selection, and letters. The letters are paths so the artwork renders consistently without any installed fonts.
 
-Design a beautiful, immediately legible, professionally art-directed macOS application icon for HoverClip, a text selection utility. One complete square 1024×1024 transparent PNG, icon alone. Straight-on clean orthographic view. A centered macOS app tile with generous continuous squircle corners, occupying about 82 percent of the canvas, surrounded on all four sides by even transparent padding. The tile is deep midnight blue-teal glass enamel, subtle lighter teal rim along its upper edge, soft studio highlights and rich almost-black indigo depth at the bottom. One bold, oversized, unmistakable classic paperclip floats diagonally at 45 degrees, ascending from lower left to upper right, just above one short level luminous turquoise text highlight bar centered near the bottom of the tile. The paperclip is a single continuous thick smoothly bent tube of pearly silver-white satin ceramic, with a rounded open end and one nested inner loop. Preserve clean negative spaces. The turquoise highlight is like a thin horizontal rounded strip of vivid mint light, about half of the tile width, casting a soft, restrained turquoise reflection on the underside of the hovering clip and the nearby dark glass. Let daylight from upper left define the sculptural silhouette. Strong visual hierarchy and simple iconic silhouette at 32px. Sophisticated, tactile, friendly and meticulously minimal, like a premium native Mac icon. No text, no letters, no cursor, no other symbols or objects, no ellipses, no sparkles, no scenery, no frame outside the rounded square tile, no checkerboard. Keep all corners and edges visible. True alpha transparency outside the tile.
+Run `make` after changing the SVG. macOS renders each icon size with `sips` and packages them with `iconutil`. Inspect the results in `build/HoverClip.iconset`.
+
+The [menu bar icon](../Sources/HoverClip/MenuIcon.swift) uses an 18-point AppKit template. The letters and dots are transparent so macOS can tint the mark for light and dark menu bars.

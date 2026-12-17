@@ -12,7 +12,7 @@ app: build/HoverClip.icns
 	codesign --force --sign "$(SIGN_IDENTITY)" build/HoverClip.app
 	codesign --verify --strict build/HoverClip.app
 
-build/HoverClip.icns: Resources/HoverClip.png
+build/HoverClip.icns: Resources/HoverClip.svg
 	mkdir -p build/HoverClip.iconset
 	@for size in 16 32 128 256 512; do \
 		for scale in 1 2; do \

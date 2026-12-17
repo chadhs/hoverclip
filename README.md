@@ -1,4 +1,4 @@
-<img src="Resources/HoverClip.png" width="104" alt="A silver paperclip hovering above a turquoise selection">
+<img src="Resources/HoverClip.svg" width="104" alt="An action bar above the selected letters Aa">
 
 # HoverClip
 
@@ -10,7 +10,7 @@ Select text on macOS and a small toolbar appears above it. Click a button to act
 - **Search Google** searches for the selected text in your default browser.
 - **Cut**, **Copy**, and **Paste** send the usual Command shortcuts to the original app. Paste replaces the selection in an editable field.
 
-Drag to select, double-click a word, or Shift-click to extend a selection. Click elsewhere, type, scroll, or wait five seconds to dismiss the toolbar. Use the paperclip in the menu bar to quit.
+Drag to select, double-click a word, or Shift-click to extend a selection. Click elsewhere, type, scroll, or wait five seconds to dismiss the toolbar. To quit, click the HoverClip icon in the menu bar and choose **Quit HoverClip**.
 
 ## Build and run
 
