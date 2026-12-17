@@ -7,7 +7,7 @@ app: build/HoverClip.icns
 	swift build -c release
 	mkdir -p "$(APP)/MacOS" "$(APP)/Resources"
 	cp Resources/Info.plist "$(APP)"
-	cp build/HoverClip.icns "$(APP)/Resources"
+	cp LICENSE build/HoverClip.icns "$(APP)/Resources"
 	cp "$$(swift build -c release --show-bin-path)/HoverClip" "$(APP)/MacOS"
 	codesign --force --sign "$(SIGN_IDENTITY)" build/HoverClip.app
 	codesign --verify --strict build/HoverClip.app

@@ -44,4 +44,4 @@ The project is a native Swift package using AppKit. Open `Package.swift` in Xcod
 
 The default build is ad hoc signed for local use. If macOS stops recognizing the app after a rebuild, remove its old Accessibility entry and add the new build. To use a local signing identity, run `make SIGN_IDENTITY="your identity"`.
 
-[MIT license](LICENSE) · [Icon artwork](docs/icon.md)
+[BSD 3-Clause license](LICENSE) · [Icon artwork](docs/icon.md)
