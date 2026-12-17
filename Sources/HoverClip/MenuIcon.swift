@@ -1,30 +1,26 @@
 import AppKit
 
 extension NSImage {
-    /// Draw the action bar and selected text as a monochrome menu-bar template.
     static var hoverClip: NSImage {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
-            NSGraphicsContext.saveGraphicsState()
-            defer { NSGraphicsContext.restoreGraphicsState() }
             NSColor.black.setFill()
-            let bar = NSBezierPath(roundedRect: NSRect(x: 3, y: 0, width: 12, height: 5),
+            let bar = NSBezierPath(roundedRect: NSRect(x: 1, y: 2, width: 16, height: 6),
                                    xRadius: 2, yRadius: 2)
-            bar.windingRule = .evenOdd
-            for center in [5.5, 9, 12.5] {
-                bar.appendOval(in: NSRect(x: center - 0.875, y: 1.625, width: 1.75, height: 1.75))
-            }
             bar.fill()
 
-            NSRect(x: 2, y: 7, width: 14, height: 8).fill()
-            NSBezierPath(ovalIn: NSRect(x: 1, y: 5, width: 3, height: 3)).fill()
-            NSBezierPath(ovalIn: NSRect(x: 14, y: 14, width: 3, height: 3)).fill()
+            // Overlap the bar by one point so the tip has no hairline seam.
+            let tip = NSBezierPath()
+            tip.move(to: NSPoint(x: 6, y: 7))
+            tip.line(to: NSPoint(x: 9, y: 10))
+            tip.line(to: NSPoint(x: 12, y: 7))
+            tip.fill()
 
-            let label = NSAttributedString(string: "Aa", attributes: [
-                .font: NSFont.systemFont(ofSize: 8, weight: .bold)
-            ])
-            let size = label.size()
-            NSGraphicsContext.current?.compositingOperation = .destinationOut
-            label.draw(at: NSPoint(x: 9 - size.width / 2, y: 11 - size.height / 2))
+            let highlight = NSBezierPath()
+            highlight.move(to: NSPoint(x: 4, y: 12))
+            highlight.line(to: NSPoint(x: 16, y: 12))
+            highlight.line(to: NSPoint(x: 14, y: 16))
+            highlight.line(to: NSPoint(x: 2, y: 16))
+            highlight.fill()
             return true
         }
         image.isTemplate = true

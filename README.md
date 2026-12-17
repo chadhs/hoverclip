@@ -1,4 +1,4 @@
-<img src="Resources/HoverClip.svg" width="104" alt="An action bar above the selected letters Aa">
+<img src="Resources/HoverClip.svg" width="104" alt="A floating bar above an angled highlight">
 
 # HoverClip
 
