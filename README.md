@@ -2,46 +2,81 @@
 
 # HoverClip
 
-Select text on macOS and a small toolbar appears above it. Click a button to act on the selection without switching apps.
+Select text on your Mac to open a small toolbar with five actions.
 
 <img src="docs/hoverclip.png" width="211" alt="Open link, Search Google, Cut, Copy, Paste">
 
-- **Open link** appears when the selection contains a web address. It opens the first HTTP or HTTPS link in your default browser. A bare domain like `google.com` opens over HTTPS.
+## Install HoverClip
+
+Build HoverClip on your Mac with Apple’s free Command Line Tools. **You don’t need a paid Apple Developer membership or a signing certificate.** The build signs the app locally for your Mac.
+
+Requires macOS 13 or later and Swift 5.9 or later.
+
+### 1. Get the free tools
+
+Press **⌘ Space**, type **Terminal**, and press Return. If you already have Xcode or the Command Line Tools, skip to step 2. Otherwise, run this command in Terminal.
+
+```sh
+xcode-select --install
+```
+
+Click **Install** and wait for the [Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools) to finish installing. If macOS says they’re already installed, continue.
+
+### 2. Download and build
+
+1. On this repository’s GitHub page, click **Code → Download ZIP**. If your browser didn’t extract the ZIP, double-click it in Finder. Skip this download if you already have the source folder.
+2. In Terminal, type `cd` followed by a space. Drag the folder containing `Makefile` and `Package.swift` from Finder into Terminal, then press Return.
+3. Paste the command below and press Return. The first build may take a few minutes.
+
+```sh
+make && open -R build/HoverClip.app
+```
+
+When the build succeeds, Finder selects **HoverClip.app** in the `build` folder.
+
+### 3. Install and grant permission
+
+1. In Finder, copy the selected app (⌘C), open Applications (⇧⌘A), and paste (⌘V).
+2. Open **HoverClip** from Applications. Its icon appears in the menu bar. There’s no Dock icon or main window.
+3. When prompted, open **System Settings → Privacy & Security → Accessibility** and turn on **HoverClip**. If it’s missing, click **+** and select `/Applications/HoverClip.app`.
+
+HoverClip uses [Accessibility access](https://support.apple.com/guide/mac-help/allow-accessibility-apps-to-access-your-mac-mh43185/mac) to read selected text and send editing shortcuts. Only grant this access to a build you trust.
+
+### 4. Check that it works
+
+In TextEdit, type `Meet me at example.com`. Drag across the whole sentence and release the mouse. You should see all five actions. Select just `Meet me` and the link button disappears.
+
+## Using HoverClip
+
+Drag to select, double-click a word, or Shift-click to extend a selection. Keyboard-only selections don’t trigger the toolbar. Click elsewhere, type, scroll, or wait five seconds to dismiss it.
+
+- **Open link** appears when the selection contains a web address. It opens the first HTTP or HTTPS link in your default browser. Bare domains like `example.com` open over HTTPS.
 - **Search Google** searches for the selected text in your default browser.
-- **Cut**, **Copy**, and **Paste** send the usual Command shortcuts to the original app. Paste replaces the selection in an editable field.
+- **Cut**, **Copy**, and **Paste** use the original app’s Command shortcuts. Paste replaces selected text in an editable field. Read-only views may ignore Cut and Paste.
 
-Drag to select, double-click a word, or Shift-click to extend a selection. Click elsewhere, type, scroll, or wait five seconds to dismiss the toolbar. To quit, click the HoverClip icon in the menu bar and choose **Quit HoverClip**.
+Click the menu bar icon to toggle **Launch at Login** or choose **Quit HoverClip**. If macOS requires approval for automatic launch, HoverClip opens Login Items in System Settings.
 
-## Build and run
+## Updating
 
-You'll need macOS 13 or later and Swift 5.9 or later from Xcode or the Command Line Tools. There are no external packages.
+1. Repeat [Download and build](#2-download-and-build) with the latest ZIP. If you use Git, run `git pull --ff-only` in your checkout and rebuild there.
+2. Choose **Quit HoverClip** from the menu bar. Copy the new app into Applications, choose **Replace**, and reopen it from Applications.
+3. Try the TextEdit check again. The [local signature can change with each build](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements), so macOS may ask you to approve Accessibility again.
 
-Run `make` from the repository root. In Finder, copy `build/HoverClip.app` to `/Applications` and open it there. HoverClip runs in the menu bar without a Dock icon.
+## Troubleshooting
 
-When prompted, enable HoverClip under **System Settings → Privacy & Security → Accessibility**. The menu bar’s **Enable Accessibility…** item opens the same pane. HoverClip checks for the change automatically.
+- **Build fails.** Check that Terminal is in the folder containing `Makefile`. Run `swift --version`. If it’s older than 5.9, update the Command Line Tools in **System Settings → General → Software Update**.
+- **No toolbar in TextEdit.** Choose **Enable Accessibility…** from HoverClip’s menu. If access already appears enabled after an update, remove the old entry with **−**, then use **+** to add `/Applications/HoverClip.app` and turn it on.
+- **Works in TextEdit but not another app.** Some apps don’t expose selected text through Accessibility. HoverClip also skips secure text fields.
+- **Missing menu bar icon.** Check **System Settings → Menu Bar → Allow in the Menu Bar** if available. On macOS 27, [Thaw can hide apps launched outside Applications](https://github.com/thaw-app/Thaw/issues/1374). Quit the build copy in Activity Monitor and open `/Applications/HoverClip.app`.
 
-To start HoverClip automatically when you sign in, click its menu bar icon and choose **Launch at Login**. A checkmark means it’s enabled. Choose it again to turn it off. If macOS requires approval, HoverClip opens Login Items in System Settings.
+## Privacy
 
-Try it in TextEdit with `Meet me at example.com`. Select the whole sentence to see all five actions. Select just `Meet me` and the link button disappears.
-
-### Missing menu bar icon
-
-On recent macOS versions, check **System Settings → Menu Bar → Allow in the Menu Bar** and enable HoverClip.
-
-On macOS 27, [Thaw can hide apps launched outside `/Applications`](https://github.com/thaw-app/Thaw/issues/1374) from both the menu bar and the Thaw Bar. If you opened HoverClip from the build folder, quit it in Activity Monitor, then open the copy in `/Applications`. The icon can take a minute or two to appear.
-
-## Privacy and compatibility
-
-HoverClip uses the macOS Accessibility API to read selected text from the focused app. It checks that the selection and app still match before acting. It skips secure text fields and leaves the clipboard untouched while detecting a selection.
-
-HoverClip keeps no selection history, records no keystrokes, and has no analytics. Choosing Search Google sends the selection to Google through your browser. Choosing Open link passes the detected address to your browser.
-
-Apps that don't expose selected text through Accessibility won't show a toolbar. Cut and Paste depend on what the original app allows. Read-only views may ignore them.
+HoverClip checks that the app and selection still match before acting. It keeps no selection history, records no keystrokes, and has no analytics. It leaves the clipboard untouched while detecting selections. Choosing Search Google sends the selection to Google through your browser. Choosing Open link passes the detected address to your browser.
 
 ## Development
 
-The project is a native Swift package using AppKit. Open `Package.swift` in Xcode or run `swift test` from the repository root. Use the bundled app from `make` for manual testing so macOS associates Accessibility access with the app.
+HoverClip is a native Swift package using AppKit with no external dependencies. To run the XCTest suite, select full Xcode as your developer toolchain and run `swift test` from the repository root. The standalone Command Line Tools are enough to build and use the app.
 
-The default build is ad hoc signed for local use. If macOS stops recognizing the app after a rebuild, remove its old Accessibility entry and add the new build. To use a local signing identity, run `make SIGN_IDENTITY="your identity"`.
+By default, `make` uses ad hoc signing. Developers who already have a signing identity can optionally use `make SIGN_IDENTITY="your identity"`.
 
 [BSD 3-Clause license](LICENSE) · [Icon artwork](docs/icon.md)
