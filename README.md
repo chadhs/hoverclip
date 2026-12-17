@@ -10,17 +10,19 @@ Select text on your Mac to open a small toolbar with five actions.
 
 Build HoverClip on your Mac with Apple’s free Command Line Tools. **You don’t need a paid Apple Developer membership or a signing certificate.** The build signs the app locally for your Mac.
 
-Requires macOS 13 or later and Swift 5.9 or later.
+HoverClip targets **macOS 13 or later** and needs **Swift 5.9 or later** to build. We’ve tested it on Apple silicon running macOS 27.2.1 with Swift 6.4.2. We haven’t run it on Intel Macs or earlier macOS versions yet.
 
 ### 1. Get the free tools
 
-Press **⌘ Space**, type **Terminal**, and press Return. If you already have Xcode or the Command Line Tools, skip to step 2. Otherwise, run this command in Terminal.
+Press **⌘ Space**, type **Terminal**, and press Return. If you don’t already have Xcode or the Command Line Tools, run this command in Terminal.
 
 ```sh
 xcode-select --install
 ```
 
 Click **Install** and wait for the [Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools) to finish installing. If macOS says they’re already installed, continue.
+
+On macOS Ventura, run `swift --version` before building. If it reports a version earlier than 5.9, update macOS and the Command Line Tools in **System Settings → General → Software Update**. If you use full Xcode, [Xcode 15.0 with Swift 5.9 requires macOS 13.5 or later](https://developer.apple.com/xcode/system-requirements).
 
 ### 2. Download and build
 
@@ -60,18 +62,21 @@ Click the menu bar icon to toggle **Launch at Login** or choose **Quit HoverClip
 
 1. Repeat [Download and build](#2-download-and-build) with the latest ZIP. If you use Git, run `git pull --ff-only` in your checkout and rebuild there.
 2. Choose **Quit HoverClip** from the menu bar. Copy the new app into Applications, choose **Replace**, and reopen it from Applications.
-3. Try the TextEdit check again. The [local signature can change with each build](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements), so macOS may ask you to approve Accessibility again.
+3. Try the [TextEdit check](#4-check-that-it-works) again. The [local signature can change with each build](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements), so macOS may ask you to approve Accessibility again. If the toolbar stays hidden even with permission enabled, [remove and re-add HoverClip](#troubleshooting).
+4. If you use **Launch at Login**, check that it still has a checkmark in HoverClip’s menu.
 
 ## Troubleshooting
 
 - **Build fails.** Check that Terminal is in the folder containing `Makefile`. Run `swift --version`. If it’s older than 5.9, update the Command Line Tools in **System Settings → General → Software Update**.
-- **No toolbar in TextEdit.** Choose **Enable Accessibility…** from HoverClip’s menu. If access already appears enabled after an update, remove the old entry with **−**, then use **+** to add `/Applications/HoverClip.app` and turn it on.
+- **No toolbar in TextEdit.** Open **System Settings → Privacy & Security → Accessibility** and turn on HoverClip. If it’s already on after an update, select the old entry and click **−**. Click **+**, choose `/Applications/HoverClip.app`, and turn it on again.
 - **Works in TextEdit but not another app.** Some apps don’t expose selected text through Accessibility. HoverClip also skips secure text fields.
 - **Missing menu bar icon.** Check **System Settings → Menu Bar → Allow in the Menu Bar** if available. On macOS 27, [Thaw can hide apps launched outside Applications](https://github.com/thaw-app/Thaw/issues/1374). Quit the build copy in Activity Monitor and open `/Applications/HoverClip.app`.
 
 ## Privacy
 
-HoverClip checks that the app and selection still match before acting. It keeps no selection history, records no keystrokes, and has no analytics. It leaves the clipboard untouched while detecting selections. Choosing Search Google sends the selection to Google through your browser. Choosing Open link passes the detected address to your browser.
+Before acting, HoverClip checks the active app, focused element, selected text, and the selection’s position when the app provides it. If a page moves the selection to another copy of the same words, HoverClip cancels the action when it can detect that change.
+
+HoverClip keeps no selection history, records no keystrokes, and has no analytics. It leaves the clipboard untouched while detecting selections. Choosing Search Google sends the selection to Google through your browser. Choosing Open link passes the detected address to your browser.
 
 ## Development
 

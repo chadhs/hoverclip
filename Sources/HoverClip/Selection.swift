@@ -3,58 +3,80 @@ import Foundation
 
 struct Selection {
     let pid: pid_t
-    let text: String
-    let bounds: CGRect?
     private let element: AXUIElement
-    private let range: CFRange?
+    private let content: Content
+
+    var text: String { content.text }
+    var bounds: CGRect? { content.bounds }
+
+    struct Content {
+        let text: String
+        let bounds: CGRect?
+        let range: NSRange?
+        fileprivate let markers: CFTypeRef?
+
+        // Compare document positions. Screen coordinates can change with scrolling.
+        func matches(_ other: Content) -> Bool {
+            guard text == other.text, range == other.range else { return false }
+            switch (markers, other.markers) {
+            case let (original?, current?): return CFEqual(original, current)
+            case (nil, nil): return true
+            default: return false
+            }
+        }
+    }
 
     // AX calls may block in another app. Run them on the selection queue.
-    static func read(pid: pid_t) -> Selection? {
+    static func read(pid: pid_t, includeBounds: Bool = true) -> Selection? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.25)
         guard let focused = app.attribute(kAXFocusedUIElementAttribute),
               CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
         let element = focused as! AXUIElement
         AXUIElementSetMessagingTimeout(element, 0.25)
-        guard let content = readContent(attribute: element.attribute, parameterized: element.parameterized)
-        else { return nil }
-        return Selection(pid: pid, text: content.text, bounds: content.bounds,
-                         element: element, range: content.range)
+        guard let content = readContent(includeBounds: includeBounds, attribute: element.attribute,
+                                        parameterized: element.parameterized) else { return nil }
+        return Selection(pid: pid, element: element, content: content)
     }
 
     static func readContent(
+        includeBounds: Bool = true,
         attribute: (String) -> CFTypeRef?,
         parameterized: (String, CFTypeRef) -> CFTypeRef?
-    ) -> (text: String, bounds: CGRect?, range: CFRange?)? {
+    ) -> Content? {
         guard attribute(kAXSubroleAttribute) as? String != kAXSecureTextFieldSubrole else { return nil }
 
-        var text = attribute(kAXSelectedTextAttribute) as? String
+        var text = attribute(kAXSelectedTextAttribute) as? String ?? ""
         var bounds: CGRect?
-        var range = CFRange()
-        let selection = attribute(kAXSelectedTextRangeAttribute)
-        let hasRange = selection.map {
-            CFGetTypeID($0) == AXValueGetTypeID() &&
-                AXValueGetValue($0 as! AXValue, .cfRange, &range)
-        } ?? false
-
-        if hasRange, range.length > 0, let selection {
-            if (text ?? "").isEmpty {
-                text = parameterized(kAXStringForRangeParameterizedAttribute, selection) as? String
+        var range: NSRange?
+        var offsets = CFRange()
+        if let value = attribute(kAXSelectedTextRangeAttribute),
+           CFGetTypeID(value) == AXValueGetTypeID(),
+           AXValueGetValue(value as! AXValue, .cfRange, &offsets),
+           offsets.location >= 0, offsets.length > 0 {
+            range = NSRange(location: offsets.location, length: offsets.length)
+            if text.isEmpty {
+                text = parameterized(kAXStringForRangeParameterizedAttribute, value) as? String ?? ""
             }
-            bounds = rect(parameterized(kAXBoundsForRangeParameterizedAttribute, selection))
-        }
-
-        // A browser can supply plain selected text but only expose its geometry via markers.
-        if bounds == nil || (text ?? "").isEmpty, let markers = attribute("AXSelectedTextMarkerRange") {
-            if (text ?? "").isEmpty {
-                text = parameterized("AXStringForTextMarkerRange", markers) as? String
-            }
-            if bounds == nil {
-                bounds = rect(parameterized("AXBoundsForTextMarkerRange", markers))
+            if includeBounds {
+                bounds = rect(parameterized(kAXBoundsForRangeParameterizedAttribute, value))
             }
         }
-        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        return (text, bounds, hasRange ? range : nil)
+
+        // Browsers may expose only an opaque marker range, even for plain selected text.
+        var markers: CFTypeRef?
+        if range == nil || text.isEmpty || (includeBounds && bounds == nil),
+           let value = attribute("AXSelectedTextMarkerRange") {
+            if range == nil { markers = value }
+            if text.isEmpty {
+                text = parameterized("AXStringForTextMarkerRange", value) as? String ?? ""
+            }
+            if includeBounds && bounds == nil && !text.isEmpty {
+                bounds = rect(parameterized("AXBoundsForTextMarkerRange", value))
+            }
+        }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return Content(text: text, bounds: bounds, range: range, markers: markers)
     }
 
     private static func rect(_ value: CFTypeRef?) -> CGRect? {
@@ -65,9 +87,8 @@ struct Selection {
     }
 
     func isCurrent() -> Bool {
-        guard let current = Self.read(pid: pid),
-              CFEqual(current.element, element), current.text == text else { return false }
-        return current.range?.location == range?.location && current.range?.length == range?.length
+        guard let current = Self.read(pid: pid, includeBounds: false) else { return false }
+        return CFEqual(current.element, element) && content.matches(current.content)
     }
 
     func send(_ action: Action) {

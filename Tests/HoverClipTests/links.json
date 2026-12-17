@@ -55,5 +55,13 @@
   ["https://[::1]:8080/猫%20犬?name=é&tag=a+b%26c#猫", "https://[::1]:8080/%E7%8C%AB%20%E7%8A%AC?name=%C3%A9&tag=a+b%26c#%E7%8C%AB"],
   ["example.org/Caf%C3%A9/猫?q=%2F#café", "https://example.org/Caf%C3%A9/%E7%8C%AB?q=%2F#caf%C3%A9"],
   ["['javascript:alert(1)']", null],
-  ["(file:///tmp/test.)", null]
+  ["(file:///tmp/test.)", null],
+  ["https://example.com/foo?q=100%25&r=50%", "https://example.com/foo?q=100%25&r=50%25"],
+  ["example.com/50%/100%25/Δ?q=%2F&extra=%2&more=%%2f", "https://example.com/50%25/100%25/%CE%94?q=%2F&extra=%252&more=%25%2f"],
+  ["example.org#one#two#three", "https://example.org#one%23two%23three"],
+  ["example.org##", "https://example.org#%23"],
+  ["https://[::1]:8080/猫%20犬%?q=%23&a=b+c%2B#é%#%25#猫", "https://[::1]:8080/%E7%8C%AB%20%E7%8A%AC%25?q=%23&a=b+c%2B#%C3%A9%25%23%25%23%E7%8C%AB"],
+  ["example.org/path/%GG?q=foo#abc%2f%ZZ", "https://example.org/path/%25GG?q=foo#abc%2f%25ZZ"],
+  ["https://example.com/foo?q='bar'", "https://example.com/foo?q='bar'"],
+  ["('https://example.com/foo?q='bar'').", "https://example.com/foo?q='bar'"]
 ]

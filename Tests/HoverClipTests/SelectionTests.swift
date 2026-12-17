@@ -66,6 +66,59 @@ final class SelectionTests: XCTestCase {
         XCTAssertEqual(selection.bounds, rect)
     }
 
+    func testBrowserPositionSurvivesReflowButRejectsIdenticalTextElsewhere() throws {
+        func read(_ marker: String?, text: String = "same words", y: CGFloat? = nil) throws -> Selection.Content {
+            try XCTUnwrap(Selection.readContent(includeBounds: y != nil, attribute: { name in
+                switch name {
+                case kAXSelectedTextAttribute: return text as CFString
+                case "AXSelectedTextMarkerRange": return marker.map { $0 as CFString }
+                default: return nil
+                }
+            }, parameterized: { name, _ in
+                guard let y else {
+                    XCTFail("Revalidation should not request screen coordinates")
+                    return nil
+                }
+                XCTAssertEqual(name, "AXBoundsForTextMarkerRange")
+                var rect = CGRect(x: 20, y: y, width: 80, height: 16)
+                return AXValueCreate(.cgRect, &rect)
+            }))
+        }
+
+        let original = try read("first", y: 20)
+        XCTAssertTrue(original.matches(try read("first")))
+        XCTAssertTrue(original.matches(try read("first", y: 100)))
+        XCTAssertFalse(original.matches(try read("second", y: 20)))
+        XCTAssertFalse(original.matches(try read("second")))
+        XCTAssertFalse(original.matches(try read(nil)))
+        XCTAssertFalse(original.matches(try read("first", text: "new words")))
+    }
+
+    func testNativePositionTakesPrecedenceOverBoundsFallback() throws {
+        func read(_ location: Int, includeBounds: Bool) throws -> Selection.Content {
+            var range = CFRange(location: location, length: 4)
+            return try XCTUnwrap(Selection.readContent(includeBounds: includeBounds, attribute: { name in
+                switch name {
+                case kAXSelectedTextAttribute: return "word" as CFString
+                case kAXSelectedTextRangeAttribute: return AXValueCreate(.cfRange, &range)
+                case "AXSelectedTextMarkerRange":
+                    XCTAssertTrue(includeBounds)
+                    return "geometry only" as CFString
+                default: return nil
+                }
+            }, parameterized: { name, _ in
+                XCTAssertTrue(includeBounds)
+                guard name == "AXBoundsForTextMarkerRange" else { return nil }
+                var rect = CGRect(x: 15, y: 40, width: 80, height: 16)
+                return AXValueCreate(.cgRect, &rect)
+            }))
+        }
+
+        let original = try read(1, includeBounds: true)
+        XCTAssertTrue(original.matches(try read(1, includeBounds: false)))
+        XCTAssertFalse(original.matches(try read(20, includeBounds: false)))
+    }
+
     func testSecureFieldDoesNotRequestTextOrMarkers() {
         let selection = Selection.readContent(attribute: { name in
             XCTAssertEqual(name, kAXSubroleAttribute)

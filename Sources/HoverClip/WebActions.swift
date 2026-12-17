@@ -19,6 +19,8 @@ enum WebActions {
 
     private static func trimPunctuation(_ word: Substring) -> String {
         var token = word.drop(while: { "(\"'[{<“‘".contains($0) })
+        // A straight apostrophe is legal in a URL. Strip it only for a matching wrapper.
+        var outerQuotes = word[..<token.startIndex].filter { $0 == "'" }.count
         // Count unmatched closers once so nested wrappers are cheap to remove.
         // Balanced parentheses in article names and brackets in IPv6 addresses stay.
         var extraParens = 0
@@ -36,7 +38,8 @@ enum WebActions {
             switch last {
             case ")" where extraParens > 0: extraParens -= 1
             case "]" where extraBrackets > 0: extraBrackets -= 1
-            case ".", ",", ";", ":", "!", "?", "\"", "'", "}", ">", "”", "’": break
+            case "'" where outerQuotes > 0: outerQuotes -= 1
+            case ".", ",", ";", ":", "!", "?", "\"", "}", ">", "”", "’": break
             default: return String(token)
             }
             token.removeLast()
@@ -70,13 +73,17 @@ enum WebActions {
             }
         }
 
-        // Encode the path, query and fragment before parsing on all macOS versions.
-        // Preserve existing escapes and keep IPv6 brackets in the authority intact.
+        // Encode only the suffix, leaving the authority (including IPv6 brackets) intact.
+        // The first # starts the fragment. Subsequent # characters are fragment data.
         let start = match.4?.startIndex ?? token.endIndex
-        let allowed = CharacterSet.urlQueryAllowed.union(CharacterSet(charactersIn: "%#"))
-        guard let suffix = token[start...].addingPercentEncoding(withAllowedCharacters: allowed)
-        else { return nil }
+        let allowed = CharacterSet.urlQueryAllowed.union(CharacterSet(charactersIn: "%"))
+        var parts = [String]()
+        for part in token[start...].split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false) {
+            guard let encoded = part.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+            // A stray % can cause URL(string:) to double-encode valid escapes on macOS 14+.
+            parts.append(encoded.replacing(#/%(?![0-9A-Fa-f]{2})/#, with: "%25"))
+        }
         let prefix = explicit ? "" : "https://"
-        return URL(string: prefix + token[..<start] + suffix)
+        return URL(string: prefix + token[..<start] + parts.joined(separator: "#"))
     }
 }
