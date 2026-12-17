@@ -44,5 +44,16 @@
   ["http://a%2eb.com", null],
   ["https://999.1.1.1", null],
   ["https://example.org/abc\\def", null],
-  ["file:///tmp/example.org then example.edu", "https://example.edu"]
+  ["file:///tmp/example.org then example.edu", "https://example.edu"],
+  ["'example.com'", "https://example.com"],
+  ["'https://example.com/O'Neill'", "https://example.com/O'Neill"],
+  ["(example.com.)", "https://example.com"],
+  ["“([example.org/path.]).”", "https://example.org/path"],
+  ["([https://en.wikipedia.org/wiki/Swift_(programming_language)]).", "https://en.wikipedia.org/wiki/Swift_(programming_language)"],
+  ["([http://[::1]]).", "http://[::1]"],
+  ["https://en.wikipedia.org/wiki/猫", "https://en.wikipedia.org/wiki/%E7%8C%AB"],
+  ["https://[::1]:8080/猫%20犬?name=é&tag=a+b%26c#猫", "https://[::1]:8080/%E7%8C%AB%20%E7%8A%AC?name=%C3%A9&tag=a+b%26c#%E7%8C%AB"],
+  ["example.org/Caf%C3%A9/猫?q=%2F#café", "https://example.org/Caf%C3%A9/%E7%8C%AB?q=%2F#caf%C3%A9"],
+  ["['javascript:alert(1)']", null],
+  ["(file:///tmp/test.)", null]
 ]

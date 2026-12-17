@@ -12,24 +12,40 @@ enum WebActions {
 
     static func firstLink(in selection: String) -> URL? {
         for word in selection.split(whereSeparator: \.isWhitespace) {
-            var token = word
-            while let c = token.first, "(\"'[{<“‘".contains(c) { token.removeFirst() }
-            while let c = token.last, ".,;:!?\"}>”’".contains(c) { token.removeLast() }
-            // Keep balanced parentheses in article names and brackets in IPv6 addresses.
-            for (opening, closing): (Character, Character) in [("(", ")"), ("[", "]")] where token.last == closing {
-                var extra = token.reduce(0) { $0 + ($1 == closing ? 1 : $1 == opening ? -1 : 0) }
-                while extra > 0, token.last == closing {
-                    token.removeLast()
-                    extra -= 1
-                }
-            }
-            if let url = webURL(String(token)) { return url }
+            if let url = webURL(trimPunctuation(word)) { return url }
         }
         return nil
     }
 
+    private static func trimPunctuation(_ word: Substring) -> String {
+        var token = word.drop(while: { "(\"'[{<“‘".contains($0) })
+        // Count unmatched closers once so nested wrappers are cheap to remove.
+        // Balanced parentheses in article names and brackets in IPv6 addresses stay.
+        var extraParens = 0
+        var extraBrackets = 0
+        for c in token {
+            switch c {
+            case "(": extraParens -= 1
+            case ")": extraParens += 1
+            case "[": extraBrackets -= 1
+            case "]": extraBrackets += 1
+            default: break
+            }
+        }
+        while let last = token.last {
+            switch last {
+            case ")" where extraParens > 0: extraParens -= 1
+            case "]" where extraBrackets > 0: extraBrackets -= 1
+            case ".", ",", ";", ":", "!", "?", "\"", "'", "}", ">", "”", "’": break
+            default: return String(token)
+            }
+            token.removeLast()
+        }
+        return ""
+    }
+
     // Match the whole word so an email address or another URI scheme can't become a link.
-    private static let webAddress = #/(?i)(https?://)?(\[[a-f0-9:.]+\]|[a-z0-9.\-]+)(?::([0-9]{1,5}))?(?:[/?#][^<>"\\]*)?/#
+    private static let webAddress = #/(?i)(https?://)?(\[[a-f0-9:.]+\]|[a-z0-9.\-]+)(?::([0-9]{1,5}))?([/?#][^<>"\\]*)?/#
 
     private static func webURL(_ token: String) -> URL? {
         guard let match = token.wholeMatch(of: webAddress),
@@ -53,6 +69,14 @@ enum WebActions {
                       tld.allSatisfy(\.isLetter) else { return nil }
             }
         }
-        return URL(string: explicit ? token : "https://" + token)
+
+        // Encode the path, query and fragment before parsing on all macOS versions.
+        // Preserve existing escapes and keep IPv6 brackets in the authority intact.
+        let start = match.4?.startIndex ?? token.endIndex
+        let allowed = CharacterSet.urlQueryAllowed.union(CharacterSet(charactersIn: "%#"))
+        guard let suffix = token[start...].addingPercentEncoding(withAllowedCharacters: allowed)
+        else { return nil }
+        let prefix = explicit ? "" : "https://"
+        return URL(string: prefix + token[..<start] + suffix)
     }
 }

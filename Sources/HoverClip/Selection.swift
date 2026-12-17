@@ -16,37 +16,52 @@ struct Selection {
               CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
         let element = focused as! AXUIElement
         AXUIElementSetMessagingTimeout(element, 0.25)
-        guard element.attribute(kAXSubroleAttribute) as? String != kAXSecureTextFieldSubrole
+        guard let content = readContent(attribute: element.attribute, parameterized: element.parameterized)
         else { return nil }
+        return Selection(pid: pid, text: content.text, bounds: content.bounds,
+                         element: element, range: content.range)
+    }
 
-        let selection = element.attribute(kAXSelectedTextRangeAttribute)
+    static func readContent(
+        attribute: (String) -> CFTypeRef?,
+        parameterized: (String, CFTypeRef) -> CFTypeRef?
+    ) -> (text: String, bounds: CGRect?, range: CFRange?)? {
+        guard attribute(kAXSubroleAttribute) as? String != kAXSecureTextFieldSubrole else { return nil }
+
+        var text = attribute(kAXSelectedTextAttribute) as? String
+        var bounds: CGRect?
         var range = CFRange()
+        let selection = attribute(kAXSelectedTextRangeAttribute)
         let hasRange = selection.map {
             CFGetTypeID($0) == AXValueGetTypeID() &&
                 AXValueGetValue($0 as! AXValue, .cfRange, &range)
         } ?? false
-        var text = element.attribute(kAXSelectedTextAttribute) as? String
-        var boundsParameter = selection
-        var boundsAttribute = kAXBoundsForRangeParameterizedAttribute
-        if (text ?? "").isEmpty, hasRange, range.length > 0, let selection {
-            text = element.parameterized(kAXStringForRangeParameterizedAttribute, selection) as? String
-        }
-        // Browser documents can expose text markers instead of an integer range.
-        if (text ?? "").isEmpty, let markers = element.attribute("AXSelectedTextMarkerRange") {
-            text = element.parameterized("AXStringForTextMarkerRange", markers) as? String
-            boundsParameter = markers
-            boundsAttribute = "AXBoundsForTextMarkerRange"
-        }
-        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else { return nil }
 
-        var rect = CGRect.zero
-        if let boundsParameter, let result = element.parameterized(boundsAttribute, boundsParameter),
-           CFGetTypeID(result) == AXValueGetTypeID() {
-            AXValueGetValue(result as! AXValue, .cgRect, &rect)
+        if hasRange, range.length > 0, let selection {
+            if (text ?? "").isEmpty {
+                text = parameterized(kAXStringForRangeParameterizedAttribute, selection) as? String
+            }
+            bounds = rect(parameterized(kAXBoundsForRangeParameterizedAttribute, selection))
         }
-        return Selection(pid: pid, text: text, bounds: rect.isEmpty ? nil : rect,
-                         element: element, range: hasRange ? range : nil)
+
+        // A browser can supply plain selected text but only expose its geometry via markers.
+        if bounds == nil || (text ?? "").isEmpty, let markers = attribute("AXSelectedTextMarkerRange") {
+            if (text ?? "").isEmpty {
+                text = parameterized("AXStringForTextMarkerRange", markers) as? String
+            }
+            if bounds == nil {
+                bounds = rect(parameterized("AXBoundsForTextMarkerRange", markers))
+            }
+        }
+        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return (text, bounds, hasRange ? range : nil)
+    }
+
+    private static func rect(_ value: CFTypeRef?) -> CGRect? {
+        var rect = CGRect.zero
+        guard let value, CFGetTypeID(value) == AXValueGetTypeID(),
+              AXValueGetValue(value as! AXValue, .cgRect, &rect), !rect.isEmpty else { return nil }
+        return rect
     }
 
     func isCurrent() -> Bool {

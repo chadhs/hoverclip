@@ -121,8 +121,8 @@ final class HoverClip: NSObject, NSApplicationDelegate {
     private func perform(_ action: Action) {
         guard let selection = current else { return }
         let url = link
-        // Keep listening for cancellation while the source app answers the AX query.
-        panel.orderOut(nil)
+        // Stop the timeout at the click. New input can still cancel the AX check.
+        hidePanel()
         let request = generation
         reader.async {
             let valid = selection.isCurrent()
@@ -147,10 +147,14 @@ final class HoverClip: NSObject, NSApplicationDelegate {
         generation += 1
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
-        expiry?.invalidate()
-        expiry = nil
         current = nil
         link = nil
+        hidePanel()
+    }
+
+    private func hidePanel() {
+        expiry?.invalidate()
+        expiry = nil
         if panel.isVisible { panel.orderOut(nil) }
     }
 }

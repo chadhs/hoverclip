@@ -13,11 +13,14 @@ extension SMAppService: LoginItemService {}
 final class LaunchAtLogin: NSObject, NSMenuItemValidation {
     private let service: LoginItemService
     private let openSettings: () -> Void
+    private let presentAlert: (NSAlert) -> NSApplication.ModalResponse
 
     init(service: LoginItemService = SMAppService.mainApp,
-         openSettings: @escaping () -> Void = SMAppService.openSystemSettingsLoginItems) {
+         openSettings: @escaping () -> Void = SMAppService.openSystemSettingsLoginItems,
+         presentAlert: ((NSAlert) -> NSApplication.ModalResponse)? = nil) {
         self.service = service
         self.openSettings = openSettings
+        self.presentAlert = presentAlert ?? Self.showAlert
     }
 
     func makeMenuItem() -> NSMenuItem {
@@ -63,7 +66,19 @@ final class LaunchAtLogin: NSObject, NSMenuItemValidation {
             alert.informativeText = failure.localizedDescription
             alert.addButton(withTitle: "OK")
             alert.addButton(withTitle: "Open Login Items…")
-            if alert.runModal() == .alertSecondButtonReturn { openSettings() }
+            alert.window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+            alert.window.level = .modalPanel
+            if presentAlert(alert) == .alertSecondButtonReturn { openSettings() }
         }
+    }
+
+    private static func showAlert(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        // A status menu can invoke us while another app still has focus.
+        if #available(macOS 14, *) {
+            NSApp.activate()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        return alert.runModal()
     }
 }
