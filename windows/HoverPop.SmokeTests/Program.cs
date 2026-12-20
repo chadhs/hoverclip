@@ -51,12 +51,14 @@ internal static class Program
         // focusable child inside it or on an unrelated control while the pointer is over the document.
         var embeddedButton = new Button { Content = "inside" };
         AutomationProperties.SetAutomationId(embeddedButton, "EmbeddedButton");
+        var embeddedComposer = new TextBox { Text = "composer" };
+        AutomationProperties.SetAutomationId(embeddedComposer, "EmbeddedComposer");
         var documentBox = new RichTextBox
         {
             IsDocumentEnabled = true,
             Document = new FlowDocument(new Paragraph(new Run("alpha document beta")))
             {
-                Blocks = { new BlockUIContainer(embeddedButton) }
+                Blocks = { new BlockUIContainer(embeddedButton), new BlockUIContainer(embeddedComposer) }
             }
         };
         AutomationProperties.SetAutomationId(documentBox, "DocumentBox");
@@ -148,7 +150,7 @@ internal static class Program
             return 1;
         }
 
-        Console.WriteLine("PASS  Windows UIA smoke test: safe TextBox, PasswordBox fail-closed, empty selection, own-window guard, and document selection found from a child or the pointer.");
+        Console.WriteLine("PASS  Windows UIA smoke test: safe TextBox, PasswordBox fail-closed, empty selection, own-window guard, and document selection found from a child, a composer, or the pointer.");
         if (runClipboardTests)
         {
             Console.WriteLine("PASS  Windows clipboard smoke test: hidden popup owner HWND Unicode write and busy-clipboard sentinel preservation.");
@@ -421,7 +423,7 @@ internal static class Program
         UiaSelectionReader.SelectionProbe fromChild = UiaSelectionReader.Probe(
             embeddedButton, null, simulatedOwnPid, CancellationToken.None);
         if (fromChild.Status != SelectionReadStatus.Valid || fromChild.Text != "document" ||
-            !fromChild.OnFocusChain ||
+            !fromChild.KeyboardTarget ||
             !SelectionValidation.RuntimeIdsMatch(documentRuntimeId, fromChild.RuntimeId))
         {
             throw new InvalidOperationException(
@@ -432,14 +434,26 @@ internal static class Program
         UiaSelectionReader.SelectionProbe fromPointer = UiaSelectionReader.Probe(
             outsideButton, documentElement, simulatedOwnPid, CancellationToken.None);
         if (fromPointer.Status != SelectionReadStatus.Valid || fromPointer.Text != "document" ||
-            fromPointer.OnFocusChain ||
+            fromPointer.KeyboardTarget ||
             !SelectionValidation.RuntimeIdsMatch(documentRuntimeId, fromPointer.RuntimeId))
         {
             throw new InvalidOperationException(
                 $"Expected the document selection from the pointer element, got Status={fromPointer.Status}, Text='{fromPointer.Text}'.");
         }
 
-        // 7. A focused password box still fails closed even when the pointer is over a selection.
+        // 7. Focus in a text field inside the document (a chat composer): the document selection is
+        //    still found, but Ctrl+X and Ctrl+V would reach the composer, so it isn't the shortcut target.
+        AutomationElement embeddedComposer = FindByAutomationIdWithRetry(root, "EmbeddedComposer");
+        UiaSelectionReader.SelectionProbe fromComposer = UiaSelectionReader.Probe(
+            embeddedComposer, null, simulatedOwnPid, CancellationToken.None);
+        if (fromComposer.Status != SelectionReadStatus.Valid || fromComposer.Text != "document" ||
+            fromComposer.KeyboardTarget)
+        {
+            throw new InvalidOperationException(
+                $"Expected the document selection without shortcut targeting from the composer, got Status={fromComposer.Status}, Text='{fromComposer.Text}', KeyboardTarget={fromComposer.KeyboardTarget}.");
+        }
+
+        // 8. A focused password box still fails closed even when the pointer is over a selection.
         AutomationElement passwordElement = FindByAutomationIdWithRetry(root, "SecretPasswordBox");
         UiaSelectionReader.SelectionProbe fromPassword = UiaSelectionReader.Probe(
             passwordElement, documentElement, simulatedOwnPid, CancellationToken.None);

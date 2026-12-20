@@ -175,7 +175,7 @@ internal sealed class UiaSelectionReader : ISelectionReader
             anchorPoint);
 
         return result.IsValid
-            ? SelectionReadResult.Success(result.Snapshot! with { SelectionOutsideFocus = !probe.OnFocusChain })
+            ? SelectionReadResult.Success(result.Snapshot! with { SelectionOutsideFocus = !probe.KeyboardTarget })
             : result;
     }
 
@@ -187,7 +187,10 @@ internal sealed class UiaSelectionReader : ISelectionReader
         int RangeCount = 0,
         string? Text = null,
         TextPatternRange? Range = null,
-        bool OnFocusChain = true);
+        // True when the selection is in the nearest text provider that contains keyboard focus, so
+        // Ctrl+X and Ctrl+V act on it. False when focus sits in another text control (a chat composer
+        // inside the same page) or the selection was found only under the pointer.
+        bool KeyboardTarget = true);
 
     // Most native controls expose TextPattern on the focused element itself. Chromium (Edge, Chrome,
     // WebView2 and Electron apps such as T3 Code) exposes it on the page document or the editable
@@ -214,6 +217,7 @@ internal sealed class UiaSelectionReader : ISelectionReader
 
         SelectionReadStatus fallback = SelectionReadStatus.Unsupported;
         var visited = new HashSet<string>(StringComparer.Ordinal);
+        bool passedFocusedTextProvider = false;
 
         foreach ((AutomationElement candidate, bool onFocusChain) in Candidates(focused, pointElement, focusedPid))
         {
@@ -235,6 +239,9 @@ internal sealed class UiaSelectionReader : ISelectionReader
             {
                 continue;
             }
+
+            bool receivesShortcuts = onFocusChain && !passedFocusedTextProvider;
+            passedFocusedTextProvider |= onFocusChain;
 
             bool? isPassword = SelectionValidation.CombinePasswordStates(
                 focusedIsPassword,
@@ -279,7 +286,7 @@ internal sealed class UiaSelectionReader : ISelectionReader
                 continue;
             }
 
-            return new SelectionProbe(SelectionReadStatus.Valid, isPassword, runtimeId, 1, text, ranges![0], onFocusChain);
+            return new SelectionProbe(SelectionReadStatus.Valid, isPassword, runtimeId, 1, text, ranges![0], receivesShortcuts);
         }
 
         return new SelectionProbe(fallback, focusedIsPassword);
@@ -305,8 +312,7 @@ internal sealed class UiaSelectionReader : ISelectionReader
     // Web pages nest deeply; the walk also stops at the process boundary.
     private const int MaxAncestorDepth = 40;
 
-    // The flag says whether the element is on the focused element's chain. Keyboard shortcuts reach
-    // only that chain, so a selection found solely under the pointer doesn't offer Cut or Paste.
+    // The flag says whether the element is on the focused element's chain.
     private static IEnumerable<(AutomationElement Element, bool OnFocusChain)> Candidates(
         AutomationElement focused,
         AutomationElement? pointElement,
@@ -418,9 +424,9 @@ internal sealed class UiaSelectionReader : ISelectionReader
                 _ownProcessId,
                 cancellationToken);
 
-            if (probe.Status == SelectionReadStatus.Valid && !probe.OnFocusChain && !snapshot.SelectionOutsideFocus)
+            if (probe.Status == SelectionReadStatus.Valid && !probe.KeyboardTarget && !snapshot.SelectionOutsideFocus)
             {
-                return RevalidationResult.Invalid("Selection is no longer on the focused element.");
+                return RevalidationResult.Invalid("Keyboard focus moved away from the selection.");
             }
 
             if (probe.Status == SelectionReadStatus.OwnWindow)
