@@ -11,7 +11,7 @@ depends=('omarchy' 'quickshell' 'hyprland' 'at-spi2-core' 'dbus' 'glibc' 'gcc-li
 makedepends=('cargo' 'pkgconf')
 checkdepends=('lua' 'nodejs' 'python-dbus' 'python-gobject')
 source=("$pkgname-$pkgver.tar.gz")
-sha256sums=('ca184d7a7b38ed5af2cc6e5536c7dedded99cd0877087cee95cfd82215cefa61')
+sha256sums=('0f83da558c19e15a11ba083967771d80d4102c9a9fdf4a353f2bbe923b04d811')
 
 prepare() {
     cd "$pkgname-$pkgver"

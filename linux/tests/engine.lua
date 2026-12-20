@@ -62,8 +62,16 @@ bindings.mouse_up(); last("cancel")
 keys.Shift_R = true; click(); last("inspect")
 assert(events[#events]:match("|extend$"))
 keys.Shift_R = false
+local function arm(engine)
+  engine.confirm(engine.serial, x+10, y, 42, 30)
+  last("armed")
+  x=x+10
+end
 local e = __chadhs_hoverpop.current
-e.confirm(e.serial, x,y,42,30); last("armed")
+local proposed=x+10
+x=proposed+4
+e.confirm(e.serial, proposed,y,42,30); last("cancel")
+click(8); arm(e)
 silent(function() click(1); e.confirm(e.serial-1) end)
 e.confirm(e.serial); last("commit")
 bindings["mouse:273"](); last("cancel")
@@ -73,9 +81,9 @@ silent(function()
   click(); win.address = "C"; click()
   press(); key(123, 0, 1); x=x+8; release()
 end)
-click(8); e.confirm(e.serial,x,y,42,30); click(); click()
+click(8); arm(e); click(); click()
 e.confirm(e.serial); last("cancel")
-click(8); e.confirm(e.serial,x,y,42,30)
+click(8); arm(e)
 x=x+42; click(); last("cancel")
 click(10); win.pid=456; e.confirm(e.serial); last("cancel")
 instance=2; dofile("plugin/engine.lua"); e.stop()
@@ -93,17 +101,19 @@ current.repair(1,2)
 assert(bindings["mouse:272"] and bindings["mouse:272.up"])
 press,release=bindings["mouse:272"],bindings["mouse:272.up"]
 click(4); last("inspect")
-current.confirm(current.serial, x,y,42,30)
+arm(current)
 timers[5500]()
 click(4); last("inspect")
-click(4); current.confirm(current.serial,x,y,42,30)
+click(4); arm(current)
 press(); x=x+55; release(); last("cancel")
 local omapop={namespace="omapop",layer=3,keyboard_interactivity=0,mapped=true,x=0,y=0,w=700,h=300}
 click(4); layers={omapop}
-current.confirm(current.serial,x,y,42,30); last("armed")
+arm(current)
 bindings.mouse_down(); last("cancel")
 silent(function() click(8) end)
 layers={}
+click(); click(25); last("inspect")
+assert(events[#events]:match("|click$"), "double-click drag should retain word selection")
 current.stop()
 silent(function() click(20); key(88,0,1) end)
 assert(bindings.omapop)

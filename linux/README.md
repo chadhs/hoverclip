@@ -91,17 +91,20 @@ the user copy after package upgrades.
 - The helper queries AT-SPI via D-Bus. It matches the compositor PID to a
   unique bus owner and active window, hit-tests both gesture endpoints and
   checks both ancestor chains. Before requesting text it verifies roles,
-  attributes, showing state, a single range and matching character offsets. Browser
-  documents may own the selection above the hit leaf. Two distinct text
+  attributes, visible and showing states, a single range, and matching offsets.
+  Browser documents may own the selection above the hit leaf. Two distinct text
   leaves must share a single selected range. Distant short selections are
   rejected before the text read. A margin must be near the range and belong
-  to its container. A drag must match the range boundaries in either direction.
-  Shift-click must match the moving end of the selection. A double or triple
-  click may land inside the selected word or paragraph.
+  to its container. A reported character offset must agree with the range,
+  even in a margin. A drag must match the range boundaries. When AT-SPI
+  identifies the moving end, the release must match it. Shift-click must
+  also match that end. Multi-clicks, including double-click-and-drag,
+  must land inside the selected word or paragraph.
 - Every document gesture checks AT-SPI's `Document.GetTextSelections`.
-  A split, empty, or contradictory response suppresses the toolbar. If the
-  method is explicitly unsupported, only a drag with both endpoints mapped
-  can qualify. A browser may represent a selected child as a single embedded
+  The helper prefers the object advertising the Document interface over a
+  document role alone. A split, empty, or contradictory response suppresses
+  the toolbar. If the method is explicitly unsupported, only a drag with
+  both endpoints mapped can qualify. A browser may represent a selected child as a single embedded
   object. HoverPop verifies the hyperlink target before following it and
   rejects mixed text and objects. Chromium uses physical hit coordinates,
   logical browser controls, and physical web text coordinates.
@@ -111,7 +114,7 @@ the user copy after package upgrades.
   prefers a nearby selection, falls back to the pointer for tall or missing
   bounds, and moves below when space is tight or the button would appear
   under the pointer. Only the button accepts clicks. Lua confirms the hit
-  box before the toolbar appears.
+  box before the toolbar appears and cancels if the cursor has moved into it.
 - While visible the helper rechecks the selection about every 300 ms. Copy
   validates the same application, window, hit objects, selection owner, offsets
   and exact text, asks the compositor to confirm the gesture is still current,
@@ -128,6 +131,9 @@ selection history, telemetry, text logging, standalone daemon or autostart file.
 
 Accessibility coverage is experimental. The application must expose its
 accessibility tree. HoverPop does not enable it or change desktop settings.
+If a selection spans separate accessible objects, such as two paragraphs
+in Writer, HoverPop stays hidden unless one text object exposes the entire
+range. It cannot combine fragments from multiple objects.
 Missing or ambiguous identity, unknown roles, sensitive attributes,
 hidden nodes, unsupported character hit-testing,
 multiple ranges, unresolved embedded objects, whitespace-only text, ranges over 65,536
@@ -155,7 +161,9 @@ Repeat on both 3840×2160 outputs at scale 1.6, near each edge and with both
 Solarized variants. Check the hover tooltip, a normal click, a two-pixel drag,
 a three-pixel drag, keyboard-only selection and five-second expiry. Check
 outside clicks, typing, lock, launcher overlays, workspace and window switches
-during settling and while visible. Try a second click where the button was
+during settling and while visible. Move the pointer to the proposed button
+position during settling and check that the button stays hidden. Try a
+second click where the button was
 while Copy is being validated. Confirm the sentinel survives every dismissed or rejected
 gesture. Verify an explicit Copy pastes exactly once per paste, including
 Unicode and surrounding whitespace. Pause, resume, quit, reload twice and

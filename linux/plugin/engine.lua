@@ -168,7 +168,7 @@ function e.release()
     local mon = win.monitor
     local scale = (type(mon) == "table" or type(mon) == "userdata") and mon.scale or m.scale
     send("inspect", m.name, m.x, m.y, scale, win.pid, win.at.x, win.at.y,
-         start.x, start.y, p.x, p.y, start.shift and "extend" or drag and "drag" or "click")
+         start.x, start.y, p.x, p.y, start.shift and "extend" or start.multi and "click" or "drag")
   end
 end
 
@@ -182,8 +182,12 @@ function e.confirm(serial, x, y, w, h)
     return
   end
   if x then
-    button = { x = x, y = y, w = w, h = h }
-    local armed = button
+    -- Placement used the release location. The cursor may have moved
+    -- while the application was answering the accessibility queries.
+    local armed = { x = x, y = y, w = w, h = h }
+    local cursor = hl.get_cursor_pos()
+    if not cursor or inside(armed, cursor) then e.cancel(); return end
+    button = armed
     hl.timer(function()
       if button == armed then e.finish(serial) end
     end, { timeout = 5500, type = "oneshot" })

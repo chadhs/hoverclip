@@ -37,6 +37,7 @@ pub struct Node {
     pub role: String,
     pub attrs: HashMap<String, String>,
     pub text: bool,
+    pub document: bool,
 }
 
 impl Node {
@@ -97,7 +98,7 @@ impl Node {
                 | "content deletion"
         ) && self.attrs.iter().all(|(key, value)| {
             let key = key.to_ascii_lowercase().replace('_', "-");
-            let value = value.trim().to_ascii_lowercase();
+            let value = value.trim().to_ascii_lowercase().replace('_', "-");
             if [
                 "password",
                 "protected",
@@ -267,13 +268,20 @@ impl Gesture {
         match self.kind {
             GestureKind::MultiClick => offsets
                 .into_iter()
-                .all(|p| p.is_some_and(|n| n >= start - 1 && n <= end)),
+                .all(|p| p.is_some_and(|n| (start..end).contains(&n))),
             GestureKind::Extend => {
                 active.is_some_and(|edge| (edge == start || edge == end) && at(release, edge))
             }
             GestureKind::Drag => match (press, release) {
                 (Some(_), Some(_)) => {
-                    (at(press, start) && at(release, end)) || (at(press, end) && at(release, start))
+                    let forward = at(press, start) && at(release, end);
+                    let backward = at(press, end) && at(release, start);
+                    match active {
+                        Some(edge) if edge == start => backward,
+                        Some(edge) if edge == end => forward,
+                        Some(_) => false,
+                        None => forward || backward,
+                    }
                 }
                 // Only the endpoint in the text can supply an offset for a
                 // margin drag. A document also identifies the moving end.
@@ -288,6 +296,18 @@ impl Gesture {
                 _ => false,
             },
         }
+    }
+
+    // An application can put Document on an inner object while the
+    // surrounding frame only supplies the role. Prefer the interface.
+    fn provider(path: &[(Object, Node)]) -> Option<&Object> {
+        path.iter()
+            .find(|(_, node)| node.document)
+            .or_else(|| {
+                path.iter()
+                    .find(|(_, node)| node.role.starts_with("document "))
+            })
+            .map(|(obj, _)| obj)
     }
 
     pub fn inspect(
@@ -319,6 +339,7 @@ impl Gesture {
         let last = second.as_ref().unwrap_or(&first);
         let endpoints = [(self.point, &first), (self.release, last)];
         let mut mapped = [false; 2];
+        let mut container_offsets = [None; 2];
         for (i, (point, path)) in endpoints.iter().enumerate() {
             let units = if path.iter().any(|(_, n)| n.role == "document web") {
                 scale
@@ -333,6 +354,21 @@ impl Gesture {
             // be a margin even when the container implements Text.
             let container =
                 hits[0] != hits[1] && endpoints[1 - i].1.iter().any(|(other, _)| other == obj);
+            if container && node.text {
+                // Only an explicitly unmapped point can be a blank margin.
+                // Keep a real offset in its own object's coordinate space.
+                match bus.offset(obj, self.local(*point, units))? {
+                    -1 => (),
+                    offset if offset >= 0 && node.selectable() => {
+                        let (start, end) = bus.range(obj)??;
+                        if start < 0 || end <= start || offset < start - 1 || offset > end {
+                            return None;
+                        }
+                        container_offsets[i] = Some(offset);
+                    }
+                    _ => return None,
+                }
+            }
             mapped[i] = node.selectable() && node.text && !container;
         }
         // A drag may start in a margin. If it spans two text leaves, require
@@ -347,11 +383,12 @@ impl Gesture {
         let margin = mapped != [true, true];
         // A local range may be just one paragraph of a larger selection.
         // Check the nearest document for every gesture and on every reread.
-        let document = match path
-            .iter()
-            .find(|(_, node)| node.role.starts_with("document "))
-        {
-            Some((doc, _)) => Some((doc.clone(), bus.document_range(doc)?)),
+        let provider = Self::provider(&first);
+        if provider != Self::provider(last) {
+            return None;
+        }
+        let document = match provider {
+            Some(doc) => Some((doc.clone(), bus.document_range(doc)?)),
             None => None,
         };
         if original.is_some_and(|old| old.document != document) {
@@ -435,6 +472,9 @@ impl Gesture {
             let mut offsets = [None; 2];
             for (index, (point, _)) in endpoints.iter().enumerate() {
                 if !mapped[index] {
+                    if *obj == hits[index] {
+                        offsets[index] = container_offsets[index];
+                    }
                     continue;
                 }
                 let at = self.local(*point, units);

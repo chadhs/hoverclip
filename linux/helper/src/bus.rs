@@ -15,6 +15,8 @@ const ACTIVE: u32 = 1 << 1;
 const DEFUNCT: u32 = 1 << 6;
 const SHOWING: u32 = 1 << 25;
 const STALE: u32 = 1 << 27;
+const VISIBLE: u32 = 1 << 30;
+const DOCUMENT: &str = "org.a11y.atspi.Document";
 const LIMIT: Duration = Duration::from_millis(100);
 
 pub struct Bus {
@@ -124,7 +126,8 @@ impl Accessibility for Bus {
         self.proxy(obj)?.get(A, "Parent").ok()
     }
     fn describe(&self, obj: &Object) -> Option<Node> {
-        if self.state(obj)? & (SHOWING | DEFUNCT | STALE | 1) != SHOWING {
+        let required = SHOWING | VISIBLE;
+        if self.state(obj)? & (required | DEFUNCT | STALE | 1) != required {
             return None;
         }
         let (role,) = self.proxy(obj)?.method_call(A, "GetRoleName", ()).ok()?;
@@ -135,6 +138,7 @@ impl Accessibility for Bus {
             role,
             attrs,
             text: interfaces.iter().any(|s| s == T),
+            document: interfaces.iter().any(|s| s == DOCUMENT),
         })
     }
     fn bounds(&self, obj: &Object) -> Option<Rect> {
@@ -170,7 +174,7 @@ impl Accessibility for Bus {
         type Span = (Object, i32, Object, i32, bool);
         let result: Result<(Vec<Span>,), _> =
             self.proxy(doc)?
-                .method_call("org.a11y.atspi.Document", "GetTextSelections", ());
+                .method_call(DOCUMENT, "GetTextSelections", ());
         let spans = match result {
             Ok((spans,)) => spans,
             Err(err)

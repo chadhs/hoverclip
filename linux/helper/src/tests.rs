@@ -16,6 +16,7 @@ struct Tree {
     linked: bool,
     split: bool,
     no_container_text: bool,
+    container_offset: i32,
     distant: bool,
     range: Option<Range>,
     offset: i32,
@@ -45,6 +46,7 @@ impl Default for Tree {
             linked: false,
             split: false,
             no_container_text: false,
+            container_offset: -1,
             distant: false,
             range: Some((7, 11)),
             offset: 8,
@@ -108,6 +110,7 @@ impl Accessibility for Tree {
         let mut node = Node {
             role: role.into(),
             attrs: Default::default(),
+            document: role.starts_with("document "),
             text: role != "frame" && (leaf || !self.no_container_text),
         };
         if leaf && let Some((k, v)) = self.attr {
@@ -139,6 +142,9 @@ impl Accessibility for Tree {
         }
     }
     fn offset(&self, obj: &Object, p: Point) -> Option<i32> {
+        if matches!(p.0, 290 | 464) && obj == &self.object("/doc") {
+            return Some(self.container_offset);
+        }
         if self.unmapped && obj == &self.object("/doc") {
             return Some(-1);
         }
@@ -303,7 +309,7 @@ fn rejects_empty_partial_and_object_text() {
 fn chromium_document_ancestor_uses_physical_pixels() {
     let tree = Tree {
         ancestor_range: true,
-        offset: 6,
+        offset: 7,
         ..Tree::default()
     };
     let (_, bounds) = gesture().inspect(&tree, None).unwrap();
@@ -436,7 +442,12 @@ fn reject_paragraph_fragments_but_allow_a_shared_document_range() {
     };
     assert!(g.inspect(&doc, None).is_some());
     std::mem::swap(&mut g.point, &mut g.release);
-    assert!(g.inspect(&doc, None).is_some());
+    assert!(g.inspect(&doc, None).is_none());
+    let reversed = Tree {
+        start_active: true,
+        ..doc
+    };
+    assert!(g.inspect(&reversed, None).is_some());
 }
 
 #[test]
@@ -533,7 +544,6 @@ fn extension_and_margin_require_complete_document_selection() {
     assert!(copy(&g, &split, &selection, || true).is_none());
     g.kind = GestureKind::Drag;
     g.point.0 -= 30;
-    g.kind = GestureKind::Drag;
     assert!(g.inspect(&split, None).is_none());
     assert_eq!(split.reads.get(), 0);
 }
@@ -604,6 +614,7 @@ fn drag_must_reach_both_carets_in_either_direction() {
             let tree = Tree {
                 offset,
                 other_offset: Some(second),
+                start_active: second < offset,
                 ..Tree::default()
             };
             assert_eq!(g.inspect(&tree, None).is_some(), valid);
@@ -693,5 +704,61 @@ fn margin_can_land_on_a_wrapper_or_the_range_owner() {
             };
             assert!(g.inspect(&tree, None).is_some());
         }
+    }
+}
+
+#[test]
+fn multiclick_requires_a_selected_character() {
+    for offset in [6, 7, 10, 11] {
+        let tree = Tree {
+            offset,
+            ..Tree::default()
+        };
+        let expected = (7..11).contains(&offset);
+        assert_eq!(gesture().inspect(&tree, None).is_some(), expected);
+        assert_eq!(tree.reads.get(), usize::from(expected));
+    }
+}
+
+#[test]
+fn drag_cannot_end_on_the_documents_anchor() {
+    let mut g = gesture();
+    g.kind = GestureKind::Drag;
+    g.release.0 += 5;
+    let tree = Tree {
+        offset: 10,
+        other_offset: Some(7),
+        start_active: false,
+        ..Tree::default()
+    };
+    assert!(g.inspect(&tree, None).is_none());
+    assert_eq!(tree.reads.get(), 0);
+}
+
+#[test]
+fn hidden_text_attribute_rejected_before_read() {
+    let tree = Tree {
+        attr: Some(("display", "HIDDEN_TEXT")),
+        ..Tree::default()
+    };
+    assert!(gesture().inspect(&tree, None).is_none());
+    assert_eq!(tree.reads.get(), 0);
+}
+
+#[test]
+fn a_mapped_container_must_agree_with_both_selection_edges() {
+    let mut g = gesture();
+    g.point.0 -= 30;
+    g.kind = GestureKind::Drag;
+    for container_offset in [-1, 1, 6, 7, 8, 10] {
+        let tree = Tree {
+            ancestor_range: true,
+            offset: 10,
+            container_offset,
+            ..Tree::default()
+        };
+        let valid = matches!(container_offset, -1 | 6 | 7);
+        assert_eq!(g.inspect(&tree, None).is_some(), valid);
+        assert_eq!(tree.reads.get(), usize::from(valid));
     }
 }
