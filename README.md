@@ -2,7 +2,7 @@
 
 # HoverPop
 
-Select text on your Mac to open a small toolbar with five actions.
+Select text on your Mac to open a small toolbar with up to five actions.
 
 <img src="docs/hoverpop.png" width="211" alt="Open link, Search Google, Cut, Copy, Paste">
 
@@ -46,17 +46,26 @@ HoverPop uses [Accessibility access](https://support.apple.com/guide/mac-help/al
 
 ### 4. Check that it works
 
-In TextEdit, type `Meet me at example.com`. Drag across the whole sentence and release the mouse. You should see all five actions. Select just `Meet me` and the link button disappears.
+In TextEdit, type `Meet me at example.com`. Drag across the whole sentence and release the mouse. With the default settings, you should see all five actions. Select just `Meet me` and the link button disappears.
 
 ## Using HoverPop
 
 Drag to select, double-click a word, or Shift-click to extend a selection. Keyboard-only selections don’t trigger the toolbar. Click elsewhere, type, scroll, or wait five seconds to dismiss it.
 
-- **Open link** appears when the selection contains a web address. It opens the first HTTP or HTTPS link in your default browser. Bare domains like `example.com` open over HTTPS.
-- **Search Google** searches for the selected text in your default browser.
+- **Open link** appears when the selection contains a web address. It opens each distinct HTTP or HTTPS address in your default browser, in selection order. Separate addresses with spaces or newlines. Hover over the button to see the link count. HoverPop asks before opening more than five links. Bare domains like `example.com` open over HTTPS.
+- **Search** sends the selected text to your chosen search engine in your default browser. Google is the default.
 - **Cut**, **Copy**, and **Paste** use the original app’s Command shortcuts. Paste replaces selected text in an editable field. Read-only views may ignore Cut and Paste.
 
 Click the menu bar icon to toggle **Launch at Login** or choose **Quit HoverPop**. If macOS requires approval for automatic launch, HoverPop opens Login Items in System Settings.
+
+## Settings
+
+Choose **Settings…** from the HoverPop menu bar icon. Changes apply immediately and are saved on this Mac.
+
+- **Appearance** sets the toolbar to Dark (the default), Light or Automatic. Automatic follows macOS.
+- **Search engine** offers Google, DuckDuckGo, Bing, Brave, Kagi and Custom. For Custom, enter an HTTPS URL such as `https://example.com/search?q=***`. Use one `***` in the path or query for the encoded selection. Search stays hidden until the template is valid.
+- **Actions** lets you turn buttons on or off. Use the arrows to move a button up or down in the list, which sets its left-to-right toolbar position. If no actions apply, the toolbar stays hidden.
+- **Excluded apps** lets you select one or more applications to skip before reading selected text. Click the minus button to remove an exclusion. Exclusions follow the app’s bundle identifier.
 
 ## Updating
 
@@ -80,11 +89,11 @@ Click the menu bar icon to toggle **Launch at Login** or choose **Quit HoverPop*
 
 Before acting, HoverPop checks the active app, focused element, selected text, and the selection’s position when the app provides it. If a page moves the selection to another copy of the same words, HoverPop cancels the action when it can detect that change.
 
-HoverPop keeps no selection history, records no keystrokes, and has no analytics. It leaves the clipboard untouched while detecting selections. Choosing Search Google sends the selection to Google through your browser. Choosing Open link passes the detected address to your browser.
+HoverPop keeps no selection history, records no keystrokes, and has no analytics. It leaves the clipboard untouched while detecting selections. Choosing Search sends the selection to the configured search provider through your browser. Choosing Open link passes the detected addresses to your browser.
 
 ## Development
 
-HoverPop is a native Swift package using AppKit with no external dependencies. To run the XCTest suite, select full Xcode as your developer toolchain and run `swift test` from the repository root. The standalone Command Line Tools are enough to build and use the app.
+HoverPop is a native Swift package using AppKit and SwiftUI with no external dependencies. To run the XCTest suite, select full Xcode as your developer toolchain and run `swift test` from the repository root. The standalone Command Line Tools are enough to build and use the app.
 
 By default, `make` uses ad hoc signing. Developers who already have a signing identity can optionally use `make SIGN_IDENTITY="your identity"`.
 
