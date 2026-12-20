@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- WPF requires PerMonitorV2 in app.manifest; suppress the WinForms-only manifest analyzer warning. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <AssemblyName>HoverPop</AssemblyName>
+    <RootNamespace>HoverPop</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HoverPop.Core\HoverPop.Core.csproj" />
+  </ItemGroup>
+
+</Project>

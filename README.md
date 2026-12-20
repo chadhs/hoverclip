@@ -4,6 +4,8 @@
 
 Select text on your Mac to open links, search the web, cut, copy, or paste. [Customize the toolbar](#settings) to choose which actions appear, arrange them, and exclude apps.
 
+> Looking for Windows? See the [Windows 11 prototype](windows/README.md).
+
 | Dark · Default order | Light · Copy moved before Cut |
 | --- | --- |
 | <img src="docs/hoverpop.png" width="211" alt="Dark toolbar with Open link, Search, Cut, Copy, and Paste"> | <img src="docs/hoverpop-light.png" width="211" alt="Light toolbar with Open link, Search, Copy, Cut, and Paste"> |

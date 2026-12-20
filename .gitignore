@@ -2,3 +2,6 @@
 /build/
 /.build/
 /.swiftpm/
+windows/**/bin/
+windows/**/obj/
+windows/publish/
