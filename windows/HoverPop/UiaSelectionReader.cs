@@ -226,6 +226,9 @@ internal sealed class UiaSelectionReader : ISelectionReader
             int[]? runtimeId = TryGetRuntimeId(candidate);
             if (runtimeId is null || runtimeId.Length == 0)
             {
+                // An unreadable element on the focus chain may be the focused text control, so
+                // stop treating anything above it as the shortcut target.
+                passedFocusedTextProvider |= onFocusChain;
                 continue;
             }
 
@@ -234,9 +237,10 @@ internal sealed class UiaSelectionReader : ISelectionReader
                 continue;
             }
 
-            TextPattern? textPattern = TryGetTextPattern(candidate);
+            TextPattern? textPattern = TryGetTextPattern(candidate, out bool queryFailed);
             if (textPattern is null)
             {
+                passedFocusedTextProvider |= onFocusChain && queryFailed;
                 continue;
             }
 
@@ -295,8 +299,9 @@ internal sealed class UiaSelectionReader : ISelectionReader
     private static SelectionReadStatus Prefer(SelectionReadStatus current, SelectionReadStatus candidate) =>
         current == SelectionReadStatus.Unsupported ? candidate : current;
 
-    private static TextPattern? TryGetTextPattern(AutomationElement element)
+    private static TextPattern? TryGetTextPattern(AutomationElement element, out bool queryFailed)
     {
+        queryFailed = false;
         try
         {
             return element.TryGetCurrentPattern(TextPattern.Pattern, out object? pattern)
@@ -305,6 +310,7 @@ internal sealed class UiaSelectionReader : ISelectionReader
         }
         catch
         {
+            queryFailed = true;
             return null;
         }
     }

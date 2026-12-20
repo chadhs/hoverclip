@@ -9,7 +9,7 @@ Standalone .NET 10 WPF prototype for Windows 11 (x64) with zero third-party runt
 - **Cut** and **Paste** send the app's own `Ctrl+X` and `Ctrl+V` shortcuts. Paste replaces the selected text in an editable field. Read-only views, such as a web page, ignore them. Terminals (Windows Terminal and the console host) don't show **Cut** because `Ctrl+X` is a shell key there. When keyboard focus is in a different control from the selection (for example, a chat box that keeps focus while you select a message), HoverPop shows neither, because the shortcut would reach the focused control.
 - **Copy** writes the selected text to the clipboard as plain Unicode text.
 
-Works in apps that expose their selection through UI Automation, such as Notepad, Outlook, and Windows Terminal. Chromium-based browsers and apps (Microsoft Edge, Google Chrome, Electron apps such as T3 Code and VS Code, and WebView2 apps) expose the selection on the page document, which HoverPop also searches.
+Works in apps that expose their selection through UI Automation, such as Notepad, Outlook, and Windows Terminal. Chromium-based browsers and apps (Microsoft Edge, Google Chrome, Electron apps such as T3 Code, and WebView2 apps) expose the selection on the page document, which HoverPop also searches. VS Code's editor draws its own selection and exposes it only with `editor.accessibilitySupport` turned on.
 
 ## Prerequisites
 
@@ -114,5 +114,5 @@ Launch `HoverPop.exe` from the published folder. A tray icon appears in the Wind
     - In **Microsoft Edge**, open a page such as `https://example.org`, drag-select a sentence of body text, and confirm the toolbar shows **Search**, **Cut**, **Copy**, and **Paste**. Click **Copy** and paste into Notepad.
     - Double-click a word in the same page and click **Search** -> a Google results tab opens for that word.
     - Type `docs at example.org and example.net` into Notepad, select it, and click the link button (its tooltip reads **Open 2 links**) -> both sites open in your browser. Select seven addresses and confirm HoverPop asks before opening them.
-    - In an Electron app (for example, T3 Code or VS Code), select text in a read-only area and in an editor. Both show the toolbar. In the editor, select a word, click **Cut**, then select another word and click **Paste** -> the cut text replaces it.
+    - In an Electron app such as T3 Code, select text in a read-only area and in an editor. Both show the toolbar. In the editor, select a word, click **Cut**, then select another word and click **Paste** -> the cut text replaces it.
     - In Windows Terminal, select output text -> the toolbar shows **Search**, **Copy**, and **Paste** but not **Cut**.
