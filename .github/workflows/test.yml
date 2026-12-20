@@ -8,5 +8,5 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v6
-      - run: swift test
+      - run: make test
       - run: make

@@ -1,4 +1,4 @@
-<img src="Resources/HoverPop.svg" width="104" alt="A floating bar above an angled highlight">
+<img src="macos/Resources/HoverPop.svg" width="104" alt="A floating bar above an angled highlight">
 
 # HoverPop
 
@@ -29,7 +29,7 @@ On macOS Ventura, run `swift --version` before building. If it reports a version
 ### 2. Download and build
 
 1. On this repository’s GitHub page, click **Code → Download ZIP**. If your browser didn’t extract the ZIP, double-click it in Finder. Skip this download if you already have the source folder.
-2. In Terminal, type `cd` followed by a space. Drag the folder containing `Makefile` and `Package.swift` from Finder into Terminal, then press Return.
+2. In Terminal, type `cd` followed by a space. Drag the repository folder containing `Makefile` and the `macos` folder from Finder into Terminal, then press Return.
 3. Paste the command below and press Return. The first build may take a few minutes.
 
 ```sh
@@ -98,7 +98,7 @@ HoverPop keeps no selection history, records no keystrokes, and has no analytics
 
 ## Development
 
-HoverPop is a native Swift package using AppKit and SwiftUI with no external dependencies. To run the XCTest suite, select full Xcode as your developer toolchain and run `swift test` from the repository root. The standalone Command Line Tools are enough to build and use the app.
+The [macOS app](macos/) is a native Swift package using AppKit and SwiftUI with no external dependencies. To run the XCTest suite, select full Xcode as your developer toolchain and run `make test` from the repository root. For Swift Package Manager, run `swift test --package-path macos` or open [macos/Package.swift](macos/Package.swift) in Xcode. The standalone Command Line Tools are enough to build and use the app.
 
 By default, `make` uses ad hoc signing. Developers who already have a signing identity can optionally use `make SIGN_IDENTITY="your identity"`.
 
