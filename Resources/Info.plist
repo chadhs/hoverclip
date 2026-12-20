@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key>
-    <string>io.github.chadhs.HoverClip</string>
+    <string>io.github.chadhs.HoverPop</string>
     <key>CFBundleExecutable</key>
-    <string>HoverClip</string>
+    <string>HoverPop</string>
     <key>CFBundleName</key>
-    <string>HoverClip</string>
+    <string>HoverPop</string>
     <key>CFBundleIconFile</key>
-    <string>HoverClip.icns</string>
+    <string>HoverPop.icns</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleVersion</key>

@@ -3,11 +3,11 @@ import ApplicationServices
 
 @main
 @MainActor
-final class HoverClip: NSObject, NSApplicationDelegate {
+final class HoverPop: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private let launchAtLogin = LaunchAtLogin()
     private let panel = ActionPanel()
-    private let reader = DispatchQueue(label: "HoverClip.selection", qos: .userInitiated)
+    private let reader = DispatchQueue(label: "HoverPop.selection", qos: .userInitiated)
     private var permissionTimer: Timer?
     private var mouseMonitor: Any?
     private var keyMonitor: Any?
@@ -19,7 +19,7 @@ final class HoverClip: NSObject, NSApplicationDelegate {
 
     static func main() {
         let app = NSApplication.shared
-        let delegate = HoverClip()
+        let delegate = HoverPop()
         app.setActivationPolicy(.accessory)
         app.delegate = delegate
         withExtendedLifetime(delegate) { app.run() }
@@ -27,8 +27,8 @@ final class HoverClip: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = .hoverClip
-        statusItem.button?.toolTip = "HoverClip"
+        statusItem.button?.image = .hoverPop
+        statusItem.button?.toolTip = "HoverPop"
         panel.onAction = { [weak self] in self?.perform($0) }
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didActivateApplicationNotification,
@@ -57,7 +57,7 @@ final class HoverClip: NSObject, NSApplicationDelegate {
         }
         menu.addItem(launchAtLogin.makeMenuItem())
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit HoverClip", action: #selector(NSApplication.terminate(_:)),
+        menu.addItem(withTitle: "Quit HoverPop", action: #selector(NSApplication.terminate(_:)),
                      keyEquivalent: "q")
         statusItem.menu = menu
     }

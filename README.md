@@ -1,16 +1,16 @@
-<img src="Resources/HoverClip.svg" width="104" alt="A floating bar above an angled highlight">
+<img src="Resources/HoverPop.svg" width="104" alt="A floating bar above an angled highlight">
 
-# HoverClip
+# HoverPop
 
 Select text on your Mac to open a small toolbar with five actions.
 
-<img src="docs/hoverclip.png" width="211" alt="Open link, Search Google, Cut, Copy, Paste">
+<img src="docs/hoverpop.png" width="211" alt="Open link, Search Google, Cut, Copy, Paste">
 
-## Install HoverClip
+## Install HoverPop
 
-Build HoverClip on your Mac with Apple’s free Command Line Tools. **You don’t need a paid Apple Developer membership or a signing certificate.** The build signs the app locally for your Mac.
+Build HoverPop on your Mac with Apple’s free Command Line Tools. **You don’t need a paid Apple Developer membership or a signing certificate.** The build signs the app locally for your Mac.
 
-HoverClip targets **macOS 13 or later** and needs **Swift 5.9 or later** to build. We’ve tested it on Apple silicon running macOS 27.2.1 with Swift 6.4.2. We haven’t run it on Intel Macs or earlier macOS versions yet.
+HoverPop targets **macOS 13 or later** and needs **Swift 5.9 or later** to build. We’ve tested it on Apple silicon running macOS 27.2.1 with Swift 6.4.2. We haven’t run it on Intel Macs or earlier macOS versions yet.
 
 ### 1. Get the free tools
 
@@ -31,24 +31,24 @@ On macOS Ventura, run `swift --version` before building. If it reports a version
 3. Paste the command below and press Return. The first build may take a few minutes.
 
 ```sh
-make && open -R build/HoverClip.app
+make && open -R build/HoverPop.app
 ```
 
-When the build succeeds, Finder selects **HoverClip.app** in the `build` folder.
+When the build succeeds, Finder selects **HoverPop.app** in the `build` folder.
 
 ### 3. Install and grant permission
 
 1. In Finder, copy the selected app (⌘C), open Applications (⇧⌘A), and paste (⌘V).
-2. Open **HoverClip** from Applications. Its icon appears in the menu bar. There’s no Dock icon or main window.
-3. When prompted, open **System Settings → Privacy & Security → Accessibility** and turn on **HoverClip**. If it’s missing, click **+** and select `/Applications/HoverClip.app`.
+2. Open **HoverPop** from Applications. Its icon appears in the menu bar. There’s no Dock icon or main window.
+3. When prompted, open **System Settings → Privacy & Security → Accessibility** and turn on **HoverPop**. If it’s missing, click **+** and select `/Applications/HoverPop.app`.
 
-HoverClip uses [Accessibility access](https://support.apple.com/guide/mac-help/allow-accessibility-apps-to-access-your-mac-mh43185/mac) to read selected text and send editing shortcuts. Only grant this access to a build you trust.
+HoverPop uses [Accessibility access](https://support.apple.com/guide/mac-help/allow-accessibility-apps-to-access-your-mac-mh43185/mac) to read selected text and send editing shortcuts. Only grant this access to a build you trust.
 
 ### 4. Check that it works
 
 In TextEdit, type `Meet me at example.com`. Drag across the whole sentence and release the mouse. You should see all five actions. Select just `Meet me` and the link button disappears.
 
-## Using HoverClip
+## Using HoverPop
 
 Drag to select, double-click a word, or Shift-click to extend a selection. Keyboard-only selections don’t trigger the toolbar. Click elsewhere, type, scroll, or wait five seconds to dismiss it.
 
@@ -56,31 +56,35 @@ Drag to select, double-click a word, or Shift-click to extend a selection. Keybo
 - **Search Google** searches for the selected text in your default browser.
 - **Cut**, **Copy**, and **Paste** use the original app’s Command shortcuts. Paste replaces selected text in an editable field. Read-only views may ignore Cut and Paste.
 
-Click the menu bar icon to toggle **Launch at Login** or choose **Quit HoverClip**. If macOS requires approval for automatic launch, HoverClip opens Login Items in System Settings.
+Click the menu bar icon to toggle **Launch at Login** or choose **Quit HoverPop**. If macOS requires approval for automatic launch, HoverPop opens Login Items in System Settings.
 
 ## Updating
 
+**Moving from the previous app name?** Turn off Launch at Login in the old app and quit it first. Install HoverPop as a new app, grant it Accessibility access, and enable Launch at Login again if desired. The bundle identifier changed, so the old copy can remain installed separately. Remove it once you have verified HoverPop.
+
+### Updating HoverPop
+
 1. Repeat [Download and build](#2-download-and-build) with the latest ZIP. If you use Git, run `git pull --ff-only` in your checkout and rebuild there.
-2. Choose **Quit HoverClip** from the menu bar. Copy the new app into Applications, choose **Replace**, and reopen it from Applications.
-3. Try the [TextEdit check](#4-check-that-it-works) again. The [local signature can change with each build](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements), so macOS may ask you to approve Accessibility again. If the toolbar stays hidden even with permission enabled, [remove and re-add HoverClip](#troubleshooting).
-4. If you use **Launch at Login**, check that it still has a checkmark in HoverClip’s menu.
+2. Choose **Quit HoverPop** from the menu bar. Copy the new app into Applications, choose **Replace**, and reopen it from Applications.
+3. Try the [TextEdit check](#4-check-that-it-works) again. The [local signature can change with each build](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements), so macOS may ask you to approve Accessibility again. If the toolbar stays hidden even with permission enabled, [remove and re-add HoverPop](#troubleshooting).
+4. If you use **Launch at Login**, check that it still has a checkmark in HoverPop’s menu.
 
 ## Troubleshooting
 
 - **Build fails.** Check that Terminal is in the folder containing `Makefile`. Run `swift --version`. If it’s older than 5.9, update the Command Line Tools in **System Settings → General → Software Update**.
-- **No toolbar in TextEdit.** Open **System Settings → Privacy & Security → Accessibility** and turn on HoverClip. If it’s already on after an update, select the old entry and click **−**. Click **+**, choose `/Applications/HoverClip.app`, and turn it on again.
-- **Works in TextEdit but not another app.** Some apps don’t expose selected text through Accessibility. HoverClip also skips secure text fields.
-- **Missing menu bar icon.** Check **System Settings → Menu Bar → Allow in the Menu Bar** if available. On macOS 27, [Thaw can hide apps launched outside Applications](https://github.com/thaw-app/Thaw/issues/1374). Quit the build copy in Activity Monitor and open `/Applications/HoverClip.app`.
+- **No toolbar in TextEdit.** Open **System Settings → Privacy & Security → Accessibility** and turn on HoverPop. If it’s already on after an update, select the old entry and click **−**. Click **+**, choose `/Applications/HoverPop.app`, and turn it on again.
+- **Works in TextEdit but not another app.** Some apps don’t expose selected text through Accessibility. HoverPop also skips secure text fields.
+- **Missing menu bar icon.** Check **System Settings → Menu Bar → Allow in the Menu Bar** if available. On macOS 27, [Thaw can hide apps launched outside Applications](https://github.com/thaw-app/Thaw/issues/1374). Quit the build copy in Activity Monitor and open `/Applications/HoverPop.app`.
 
 ## Privacy
 
-Before acting, HoverClip checks the active app, focused element, selected text, and the selection’s position when the app provides it. If a page moves the selection to another copy of the same words, HoverClip cancels the action when it can detect that change.
+Before acting, HoverPop checks the active app, focused element, selected text, and the selection’s position when the app provides it. If a page moves the selection to another copy of the same words, HoverPop cancels the action when it can detect that change.
 
-HoverClip keeps no selection history, records no keystrokes, and has no analytics. It leaves the clipboard untouched while detecting selections. Choosing Search Google sends the selection to Google through your browser. Choosing Open link passes the detected address to your browser.
+HoverPop keeps no selection history, records no keystrokes, and has no analytics. It leaves the clipboard untouched while detecting selections. Choosing Search Google sends the selection to Google through your browser. Choosing Open link passes the detected address to your browser.
 
 ## Development
 
-HoverClip is a native Swift package using AppKit with no external dependencies. To run the XCTest suite, select full Xcode as your developer toolchain and run `swift test` from the repository root. The standalone Command Line Tools are enough to build and use the app.
+HoverPop is a native Swift package using AppKit with no external dependencies. To run the XCTest suite, select full Xcode as your developer toolchain and run `swift test` from the repository root. The standalone Command Line Tools are enough to build and use the app.
 
 By default, `make` uses ad hoc signing. Developers who already have a signing identity can optionally use `make SIGN_IDENTITY="your identity"`.
 

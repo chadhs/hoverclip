@@ -1,6 +1,6 @@
 import ApplicationServices
 import XCTest
-@testable import HoverClip
+@testable import HoverPop
 
 final class SelectionTests: XCTestCase {
     func testBrowserSuppliesTextButOnlyMarkersHaveBounds() throws {

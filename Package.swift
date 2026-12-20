@@ -2,13 +2,13 @@
 import PackageDescription
 
 let package = Package(
-    name: "HoverClip",
+    name: "HoverPop",
     platforms: [.macOS(.v13)],
     targets: [
-        .executableTarget(name: "HoverClip"),
+        .executableTarget(name: "HoverPop"),
         .testTarget(
-            name: "HoverClipTests",
-            dependencies: ["HoverClip"],
+            name: "HoverPopTests",
+            dependencies: ["HoverPop"],
             resources: [.copy("links.json")]
         )
     ]

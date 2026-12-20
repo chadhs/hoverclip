@@ -1,7 +1,7 @@
 import AppKit
 
 extension NSImage {
-    static var hoverClip: NSImage {
+    static var hoverPop: NSImage {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
             NSColor.black.setFill()
             let bar = NSBezierPath(roundedRect: NSRect(x: 1, y: 2, width: 16, height: 6),
@@ -24,7 +24,7 @@ extension NSImage {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "HoverClip"
+        image.accessibilityDescription = "HoverPop"
         return image
     }
 }

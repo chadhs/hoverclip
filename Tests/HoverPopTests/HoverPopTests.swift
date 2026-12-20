@@ -1,9 +1,9 @@
 import AppKit
 import Carbon.HIToolbox
 import XCTest
-@testable import HoverClip
+@testable import HoverPop
 
-final class HoverClipTests: XCTestCase {
+final class HoverPopTests: XCTestCase {
     func testCommandKeysFollowLayout() throws {
         let cases = [
             ("US", [kVK_ANSI_X, kVK_ANSI_C, kVK_ANSI_V]),

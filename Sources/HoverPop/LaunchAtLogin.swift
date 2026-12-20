@@ -31,7 +31,7 @@ final class LaunchAtLogin: NSObject, NSMenuItemValidation {
     }
 
     // AppKit validates the item each time the menu opens. The user can also
-    // change this setting while HoverClip runs, including revoking approval.
+    // change this setting while HoverPop runs, including revoking approval.
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         refresh(menuItem, status: service.status)
         return true
