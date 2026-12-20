@@ -50,8 +50,12 @@ public partial class App : System.Windows.Application
         var clipboardWriter = new StaClipboardWriter(Dispatcher, NativeMethods.GetForegroundWindow);
         _controller = new HoverPopController(reader, clipboardWriter, _popupWindow, NativeMethods.GetForegroundWindow);
 
-        _mouseHook = new LowLevelMouseHook(Dispatcher, OnMouseHookEvent);
-        _foregroundHook = new ForegroundWindowHook(hwnd => _controller?.OnForegroundWindowChanged(hwnd));
+        _mouseHook = new LowLevelMouseHook(
+            Dispatcher,
+            OnMouseHookEvent,
+            () => _popupWindow?.BoundsPhysical,
+            NativeMethods.GetForegroundWindow);
+        _foregroundHook = new ForegroundWindowHook(OnForegroundWindowChanged);
 
         if (!_mouseHook.IsInstalled || !_foregroundHook.IsInstalled)
         {
@@ -66,7 +70,7 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        _trayIconHost = new TrayIconHost(RequestQuit);
+        _trayIconHost = new TrayIconHost(() => _ = Dispatcher.BeginInvoke(RequestQuit));
 
         SessionEnding += (_, _) => Cleanup();
     }
@@ -92,6 +96,12 @@ public partial class App : System.Windows.Application
         return $"HoverPop could not start because it failed to install the {string.Join(" and ", failures)}.";
     }
 
+    private void OnForegroundWindowChanged(nint hwnd)
+    {
+        _gestureTracker?.Reset();
+        _controller?.OnForegroundWindowChanged(hwnd);
+    }
+
     private void OnMouseHookEvent(MouseHookEvent mouseEvent)
     {
         if (_gestureTracker is null || _controller is null || _popupWindow is null)
@@ -99,11 +109,21 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        ScreenRect? activeBounds = _popupWindow.BoundsPhysical;
+        ScreenRect? activeBounds = mouseEvent.ActivePopupBounds;
         GestureDecision decision = mouseEvent.Kind switch
         {
-            MouseHookEventKind.Down => _gestureTracker.OnMouseDown(mouseEvent.Button, mouseEvent.Point, mouseEvent.TimestampMs, activeBounds),
-            MouseHookEventKind.Up => _gestureTracker.OnMouseUp(mouseEvent.Button, mouseEvent.Point, mouseEvent.TimestampMs, activeBounds),
+            MouseHookEventKind.Down => _gestureTracker.OnMouseDown(
+                mouseEvent.Button,
+                mouseEvent.Point,
+                mouseEvent.TimestampMs,
+                activeBounds,
+                mouseEvent.ForegroundWindow),
+            MouseHookEventKind.Up => _gestureTracker.OnMouseUp(
+                mouseEvent.Button,
+                mouseEvent.Point,
+                mouseEvent.TimestampMs,
+                activeBounds,
+                mouseEvent.ForegroundWindow),
             MouseHookEventKind.Wheel => _gestureTracker.OnMouseWheel(activeBounds),
             _ => new GestureDecision(GestureAction.None)
         };
@@ -114,7 +134,7 @@ public partial class App : System.Windows.Application
                 _controller.Dismiss();
                 break;
             case GestureAction.TriggerSelectionRead:
-                _ = _controller.TriggerSelectionReadAsync(decision.AnchorPoint);
+                _ = _controller.TriggerSelectionReadAsync(decision.AnchorPoint, decision.SourceWindowHandle);
                 break;
         }
     }

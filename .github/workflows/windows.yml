@@ -30,11 +30,31 @@ jobs:
       - name: Build HoverPop (Windows)
         run: dotnet build windows/HoverPop/HoverPop.csproj -c Release
 
+      - name: Run Windows UI Automation smoke test
+        run: dotnet run --project windows/HoverPop.SmokeTests/HoverPop.SmokeTests.csproj -c Release
+
       - name: Publish self-contained win-x64 portable folder
         run: |
           dotnet publish windows/HoverPop/HoverPop.csproj -c Release -r win-x64 --self-contained true -o windows/publish/HoverPop-win-x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item windows/README.md windows/publish/HoverPop-win-x64/README.md
           Copy-Item LICENSE windows/publish/HoverPop-win-x64/LICENSE
+
+      - name: Smoke-check portable HoverPop.exe startup
+        run: |
+          $exePath = Join-Path (Resolve-Path 'windows/publish/HoverPop-win-x64') 'HoverPop.exe'
+          $proc = Start-Process -FilePath $exePath -PassThru
+          try {
+            Start-Sleep -Seconds 2
+            if ($proc.HasExited) {
+              throw "HoverPop.exe exited prematurely with exit code $($proc.ExitCode)."
+            }
+          } finally {
+            if ($proc -and -not $proc.HasExited) {
+              Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+              $proc.WaitForExit(5000) | Out-Null
+            }
+          }
 
       - name: Upload portable artifact
         uses: actions/upload-artifact@v4

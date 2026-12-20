@@ -9,42 +9,34 @@ public partial class CopyPopupWindow : Window, IPopupView
     private const double FallbackWidthDip = 88;
     private const double FallbackHeightDip = 44;
 
+    private sealed class BoundsSnapshot(ScreenRect bounds)
+    {
+        public ScreenRect Bounds { get; } = bounds;
+    }
+
     private HwndSource? _hwndSource;
     private bool _hasShownOnce;
     private long _visibilityVersion;
+    private BoundsSnapshot? _cachedButtonBounds;
 
     public CopyPopupWindow()
     {
         InitializeComponent();
+        CopyButton.SizeChanged += (_, _) =>
+        {
+            if (Visibility == Visibility.Visible)
+            {
+                RefreshCachedButtonBounds();
+            }
+        };
     }
 
     public event Action? CopyRequested;
 
     bool IPopupView.IsVisible => CheckVisible();
 
-    public ScreenRect? BoundsPhysical
-    {
-        get
-        {
-            if (!Dispatcher.CheckAccess())
-            {
-                return Dispatcher.Invoke(() => BoundsPhysical);
-            }
-
-            if (!IsVisible)
-            {
-                return null;
-            }
-
-            nint hwnd = new WindowInteropHelper(this).Handle;
-            if (hwnd == 0 || !NativeMethods.GetWindowRect(hwnd, out NativeMethods.RECT rect))
-            {
-                return null;
-            }
-
-            return rect.ToScreenRect();
-        }
-    }
+    // Lock-free cached physical screen bounds of CopyButton only (excluding transparent window margin).
+    public ScreenRect? BoundsPhysical => Volatile.Read(ref _cachedButtonBounds)?.Bounds;
 
     protected override void OnSourceInitialized(EventArgs e)
     {
@@ -64,6 +56,7 @@ public partial class CopyPopupWindow : Window, IPopupView
 
     protected override void OnClosed(EventArgs e)
     {
+        ClearCachedButtonBounds();
         _hwndSource?.RemoveHook(WndProc);
         _hwndSource = null;
         base.OnClosed(e);
@@ -136,11 +129,14 @@ public partial class CopyPopupWindow : Window, IPopupView
                 NativeMethods.SWP_SHOWWINDOW |
                 NativeMethods.SWP_NOOWNERZORDER);
         }
+
+        RefreshCachedButtonBounds();
     }
 
     public new void Hide()
     {
         Interlocked.Increment(ref _visibilityVersion);
+        ClearCachedButtonBounds();
 
         if (!Dispatcher.CheckAccess())
         {
@@ -153,6 +149,42 @@ public partial class CopyPopupWindow : Window, IPopupView
             Visibility = Visibility.Hidden;
         }
     }
+
+    private void RefreshCachedButtonBounds()
+    {
+        if (Visibility != Visibility.Visible || CopyButton.ActualWidth <= 0 || CopyButton.ActualHeight <= 0)
+        {
+            ClearCachedButtonBounds();
+            return;
+        }
+
+        try
+        {
+            System.Windows.Point topLeft = CopyButton.PointToScreen(new System.Windows.Point(0, 0));
+            System.Windows.Point bottomRight = CopyButton.PointToScreen(
+                new System.Windows.Point(CopyButton.ActualWidth, CopyButton.ActualHeight));
+
+            int left = (int)Math.Round(topLeft.X, MidpointRounding.AwayFromZero);
+            int top = (int)Math.Round(topLeft.Y, MidpointRounding.AwayFromZero);
+            int right = (int)Math.Round(bottomRight.X, MidpointRounding.AwayFromZero);
+            int bottom = (int)Math.Round(bottomRight.Y, MidpointRounding.AwayFromZero);
+
+            if (right > left && bottom > top)
+            {
+                Volatile.Write(ref _cachedButtonBounds, new BoundsSnapshot(new ScreenRect(left, top, right, bottom)));
+                return;
+            }
+        }
+        catch
+        {
+            // Fall through and clear cached bounds if the visual is detached.
+        }
+
+        ClearCachedButtonBounds();
+    }
+
+    private void ClearCachedButtonBounds() =>
+        Volatile.Write(ref _cachedButtonBounds, null);
 
     private bool CheckVisible()
     {

@@ -43,19 +43,20 @@ static void AssertEqual<T>(T expected, T actual, string? context = null)
 Run("Gesture: drag past threshold triggers selection read at release point", () =>
 {
     var tracker = new SelectionGestureTracker(dragThresholdPx: 6);
-    var down = tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(100, 200), 1000, null);
+    var down = tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(100, 200), 1000, null, 100);
     AssertEqual(GestureAction.Dismiss, down.Action);
 
-    var up = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(150, 204), 1120, null);
+    var up = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(150, 204), 1120, null, 100);
     AssertEqual(GestureAction.TriggerSelectionRead, up.Action);
     AssertEqual(new ScreenPoint(150, 204), up.AnchorPoint);
+    AssertEqual((nint)100, up.SourceWindowHandle);
 });
 
 Run("Gesture: left mouse down and wheel dismiss even with no visible popup", () =>
 {
     var tracker = new SelectionGestureTracker();
 
-    var leftDown = tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(50, 50), 1000, null);
+    var leftDown = tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(50, 50), 1000, null, 100);
     AssertEqual(GestureAction.Dismiss, leftDown.Action, "Left down with no popup");
 
     var wheel = tracker.OnMouseWheel(null);
@@ -65,32 +66,33 @@ Run("Gesture: left mouse down and wheel dismiss even with no visible popup", () 
 Run("Gesture: single click below threshold does not trigger", () =>
 {
     var tracker = new SelectionGestureTracker(dragThresholdPx: 6);
-    tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(100, 200), 1000, null);
-    var up = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(103, 202), 1050, null);
+    tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(100, 200), 1000, null, 100);
+    var up = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(103, 202), 1050, null, 100);
     AssertEqual(GestureAction.None, up.Action);
 });
 
 Run("Gesture: double-click within time and distance triggers selection read", () =>
 {
     var tracker = new SelectionGestureTracker(dragThresholdPx: 6, doubleClickTimeMs: 400, doubleClickDistancePx: 8);
-    tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(300, 300), 1000, null);
-    var firstUp = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(300, 300), 1040, null);
+    tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(300, 300), 1000, null, 100);
+    var firstUp = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(300, 300), 1040, null, 100);
     AssertEqual(GestureAction.None, firstUp.Action);
 
-    tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(302, 301), 1200, null);
-    var secondUp = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(302, 301), 1240, null);
+    tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(302, 301), 1200, null, 100);
+    var secondUp = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(302, 301), 1240, null, 100);
     AssertEqual(GestureAction.TriggerSelectionRead, secondUp.Action);
     AssertEqual(new ScreenPoint(302, 301), secondUp.AnchorPoint);
+    AssertEqual((nint)100, secondUp.SourceWindowHandle);
 });
 
 Run("Gesture: slow second click does not trigger double-click", () =>
 {
     var tracker = new SelectionGestureTracker(dragThresholdPx: 6, doubleClickTimeMs: 300, doubleClickDistancePx: 8);
-    tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(300, 300), 1000, null);
-    tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(300, 300), 1050, null);
+    tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(300, 300), 1000, null, 100);
+    tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(300, 300), 1050, null, 100);
 
-    tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(300, 300), 1600, null);
-    var secondUp = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(300, 300), 1650, null);
+    tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(300, 300), 1600, null, 100);
+    var secondUp = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(300, 300), 1650, null, 100);
     AssertEqual(GestureAction.None, secondUp.Action);
 });
 
@@ -99,10 +101,10 @@ Run("Gesture: click inside active popup does not dismiss or trigger read", () =>
     var tracker = new SelectionGestureTracker();
     var popup = new ScreenRect(200, 100, 280, 136);
 
-    var down = tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(230, 118), 1000, popup);
+    var down = tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(230, 118), 1000, popup, 100);
     AssertEqual(GestureAction.None, down.Action);
 
-    var up = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(245, 120), 1060, popup);
+    var up = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(245, 120), 1060, popup, 100);
     AssertEqual(GestureAction.None, up.Action);
 });
 
@@ -111,14 +113,80 @@ Run("Gesture: outside click and wheel scroll dismiss active popup", () =>
     var tracker = new SelectionGestureTracker();
     var popup = new ScreenRect(200, 100, 280, 136);
 
-    var outsideDown = tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(50, 50), 1000, popup);
+    var outsideDown = tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(50, 50), 1000, popup, 100);
     AssertEqual(GestureAction.Dismiss, outsideDown.Action);
 
-    var rightDown = tracker.OnMouseDown(MouseButton.Right, new ScreenPoint(50, 50), 1050, popup);
+    var rightDown = tracker.OnMouseDown(MouseButton.Right, new ScreenPoint(50, 50), 1050, popup, 100);
     AssertEqual(GestureAction.Dismiss, rightDown.Action);
 
     var wheel = tracker.OnMouseWheel(popup);
     AssertEqual(GestureAction.Dismiss, wheel.Action);
+});
+
+Run("Gesture: cross-window drag does not trigger selection read", () =>
+{
+    var tracker = new SelectionGestureTracker(dragThresholdPx: 6);
+    var down = tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(100, 200), 1000, null, 100);
+    AssertEqual(GestureAction.Dismiss, down.Action);
+
+    var up = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(220, 200), 1120, null, 200);
+    AssertEqual(GestureAction.None, up.Action, "Cross-window drag must not trigger read");
+});
+
+Run("Gesture: cross-window double-click does not trigger selection read", () =>
+{
+    var tracker = new SelectionGestureTracker(dragThresholdPx: 6, doubleClickTimeMs: 400, doubleClickDistancePx: 8);
+    tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(300, 300), 1000, null, 100);
+    AssertEqual(GestureAction.None, tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(300, 300), 1030, null, 100).Action);
+
+    tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(301, 301), 1150, null, 200);
+    var secondUp = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(301, 301), 1180, null, 200);
+    AssertEqual(GestureAction.None, secondUp.Action, "Cross-window double-click must not trigger read");
+});
+
+Run("Gesture: reset across foreground switch cancels in-progress drag and double-click", () =>
+{
+    var tracker = new SelectionGestureTracker(dragThresholdPx: 6, doubleClickTimeMs: 400, doubleClickDistancePx: 8);
+
+    // Drag interrupted by foreground switch reset.
+    tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(100, 200), 1000, null, 100);
+    tracker.Reset();
+    var dragUp = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(200, 200), 1100, null, 100);
+    AssertEqual(GestureAction.None, dragUp.Action, "Drag after reset must not trigger");
+
+    // Double-click interrupted by foreground switch reset (even when returning to same HWND).
+    tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(300, 300), 2000, null, 100);
+    tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(300, 300), 2030, null, 100);
+    tracker.Reset();
+    tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(300, 300), 2150, null, 100);
+    var secondUp = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(300, 300), 2180, null, 100);
+    AssertEqual(GestureAction.None, secondUp.Action, "Double-click after reset must not trigger");
+});
+
+Run("Gesture: zero source window handle does not trigger selection read", () =>
+{
+    var tracker = new SelectionGestureTracker(dragThresholdPx: 6);
+    tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(100, 200), 1000, null, 0);
+    var up = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(180, 200), 1100, null, 0);
+    AssertEqual(GestureAction.None, up.Action, "Drag with zero HWND must not trigger");
+});
+
+Run("Gesture: hook-time button bounds prevent queued Copy tap from dismissing after popup hides", () =>
+{
+    var tracker = new SelectionGestureTracker();
+    var buttonBoundsAtHookTime = new ScreenRect(208, 108, 272, 128);
+
+    // Down captured inside button bounds at hook time; even if Up arrives after popup hides (null bounds),
+    // the Copy tap must not dismiss or trigger a new selection read.
+    var down = tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(240, 118), 1000, buttonBoundsAtHookTime, 100);
+    AssertEqual(GestureAction.None, down.Action, "Copy tap down inside button bounds must not dismiss");
+
+    var up = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(240, 118), 1040, null, 100);
+    AssertEqual(GestureAction.None, up.Action, "Copy tap up after popup hides must not trigger read");
+
+    // Clicking in transparent margin outside button-only bounds must dismiss.
+    var marginDown = tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(202, 102), 1200, buttonBoundsAtHookTime, 100);
+    AssertEqual(GestureAction.Dismiss, marginDown.Action, "Click in transparent margin outside button must dismiss");
 });
 
 // --- Placement tests ---
@@ -338,7 +406,7 @@ await RunAsync("Controller: explicit Copy fails closed when revalidation fails a
     AssertEqual(0, clipboard.Writes.Count, "Clipboard must not be written when revalidation fails");
 });
 
-await RunAsync("Controller: explicit Copy handles clipboard write failure gracefully", async () =>
+await RunAsync("Controller: explicit Copy handles busy clipboard gracefully in a single attempt", async () =>
 {
     var reader = new FakeSelectionReader
     {
@@ -354,6 +422,7 @@ await RunAsync("Controller: explicit Copy handles clipboard write failure gracef
     var result = await controller.ExecuteExplicitCopyAsync();
 
     Assert(!result.Succeeded, "Clipboard failure should surface as failure result");
+    AssertEqual(1, clipboard.AttemptCount, "Clipboard write must be attempted once without retries");
     Assert(!popup.IsVisible, "Popup should remain hidden");
     Assert(controller.ActiveSnapshot is null, "Active snapshot should be cleared");
 });
@@ -448,7 +517,7 @@ await RunAsync("Controller: foreground change cancels pending delay/read even wi
     Assert(!popup.IsVisible, "Popup must not appear after foreground change during delay");
 });
 
-await RunAsync("Controller: dismissal, focus loss, new gesture, and shutdown cancel pending revalidation and clipboard retries", async () =>
+await RunAsync("Controller: dismissal, focus loss, new gesture, and shutdown cancel pending revalidation and clipboard writes", async () =>
 {
     foreach (string trigger in new[] { "dismiss", "focus-loss", "new-gesture", "dispose" })
     {
@@ -506,7 +575,7 @@ await RunAsync("Controller: dismissal, focus loss, new gesture, and shutdown can
         AssertEqual(0, clipboard.Writes.Count, $"Clipboard must stay untouched on {trigger}");
     }
 
-    // Also verify cancellation during in-flight clipboard write retries.
+    // Also verify cancellation during in-flight clipboard write.
     var writeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     var writeCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     var reader2 = new FakeSelectionReader
@@ -553,10 +622,10 @@ await RunAsync("Controller: continuations serialize on captured SynchronizationC
     SynchronizationContext.SetSynchronizationContext(syncContext);
     try
     {
+        var readGate = new TaskCompletionSource<SelectionReadResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var reader = new FakeSelectionReader
         {
-            ReadHandler = (pt, _) => Task.Run(() => SelectionReadResult.Success(
-                new SelectionSnapshot(100, 500, [7], "DispatcherBound", "range", pt)))
+            ReadHandler = (_, _) => readGate.Task
         };
         var clipboard = new FakeClipboardWriter();
         var popup = new FakePopupView
@@ -566,7 +635,13 @@ await RunAsync("Controller: continuations serialize on captured SynchronizationC
         };
         using var controller = new HoverPopController(reader, clipboard, popup, () => 100, new ImmediateDelayScheduler());
 
-        await controller.TriggerSelectionReadAsync(new ScreenPoint(50, 60));
+        Task readTask = controller.TriggerSelectionReadAsync(new ScreenPoint(50, 60));
+        Assert(!readTask.IsCompleted, "Read task should await the controlled incomplete task");
+
+        readGate.SetResult(SelectionReadResult.Success(
+            new SelectionSnapshot(100, 500, [7], "DispatcherBound", "range", new ScreenPoint(50, 60))));
+
+        await readTask;
         Assert(popup.IsVisible, "Popup should be shown");
         Assert(syncContext.PostCount > 0, "Continuations must post back to captured SynchronizationContext");
     }
@@ -574,6 +649,30 @@ await RunAsync("Controller: continuations serialize on captured SynchronizationC
     {
         SynchronizationContext.SetSynchronizationContext(previous);
     }
+});
+
+await RunAsync("Controller: rejects read when foreground switched between hook capture and queued dispatch", async () =>
+{
+    nint currentForeground = 200;
+    int readCalls = 0;
+    var reader = new FakeSelectionReader
+    {
+        ReadHandler = (pt, _) =>
+        {
+            readCalls++;
+            return Task.FromResult(SelectionReadResult.Success(
+                new SelectionSnapshot(currentForeground, 500, [7], "Wrong window", "range", pt)));
+        }
+    };
+    var clipboard = new FakeClipboardWriter();
+    var popup = new FakePopupView();
+    using var controller = new HoverPopController(reader, clipboard, popup, () => currentForeground, new ImmediateDelayScheduler());
+
+    // Gesture originated in window 100, but foreground already switched to 200 before queued dispatch ran.
+    await controller.TriggerSelectionReadAsync(new ScreenPoint(100, 100), expectedSourceWindowHandle: 100);
+
+    AssertEqual(0, readCalls, "Must not read when foreground changed before queued dispatch");
+    Assert(!popup.IsVisible, "Popup must not show for switched foreground");
 });
 
 await RunAsync("Controller: captures foreground before delay and rejects switched sources", async () =>
@@ -668,6 +767,7 @@ sealed class FakeSelectionReader : ISelectionReader
 sealed class FakeClipboardWriter : IClipboardWriter
 {
     public List<string> Writes { get; } = [];
+    public int AttemptCount { get; private set; }
     public bool ShouldFail { get; set; }
     public Func<string, CancellationToken, Task<CopyAttemptResult>>? WriteHandler { get; set; }
 
@@ -676,6 +776,8 @@ sealed class FakeClipboardWriter : IClipboardWriter
         nint expectedForegroundWindow,
         CancellationToken cancellationToken)
     {
+        AttemptCount++;
+
         if (WriteHandler is not null)
         {
             return WriteHandler(text, cancellationToken);
@@ -683,7 +785,7 @@ sealed class FakeClipboardWriter : IClipboardWriter
 
         if (ShouldFail)
         {
-            return Task.FromResult(CopyAttemptResult.Failure("Simulated clipboard lock."));
+            return Task.FromResult(CopyAttemptResult.Failure("Clipboard is busy."));
         }
 
         Writes.Add(text);

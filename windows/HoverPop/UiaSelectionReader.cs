@@ -105,65 +105,24 @@ internal sealed class UiaSelectionReader : ISelectionReader
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            int elementPid = focused.Current.ProcessId;
-            if (elementPid == _ownProcessId)
-            {
-                return SelectionReadResult.Failed(SelectionReadStatus.OwnWindow);
-            }
+            SelectionReadResult result = ReadSelectionFromElement(
+                focused,
+                foregroundHwnd,
+                (int)foregroundPid,
+                _ownProcessId,
+                anchorPoint);
 
-            bool? isPassword = TryGetIsPassword(focused);
-            if (isPassword != false)
+            if (!result.IsValid)
             {
-                return SelectionReadResult.Failed(SelectionReadStatus.PasswordField);
+                return result;
             }
-
-            int[]? runtimeId = TryGetRuntimeId(focused);
-            if (runtimeId is null || runtimeId.Length == 0)
-            {
-                return SelectionReadResult.Failed(SelectionReadStatus.Unavailable);
-            }
-
-            if (!focused.TryGetCurrentPattern(TextPattern.Pattern, out object? patternObj) ||
-                patternObj is not TextPattern textPattern)
-            {
-                return SelectionReadResult.Failed(SelectionReadStatus.Unsupported);
-            }
-
-            TextPatternRange[]? ranges = textPattern.GetSelection();
-            int rangeCount = ranges?.Length ?? 0;
-            if (rangeCount != 1)
-            {
-                return SelectionValidation.EvaluateSingleSelection(
-                    foregroundHwnd,
-                    (int)foregroundPid,
-                    _ownProcessId,
-                    isPassword: false,
-                    rangeCount,
-                    text: null,
-                    elementRuntimeId: runtimeId,
-                    nativeRangeToken: null,
-                    anchorPoint);
-            }
-
-            TextPatternRange selectedRange = ranges![0];
-            string? selectedText = selectedRange.GetText(-1);
-            TextPatternRange? clonedRange = TryCloneRange(selectedRange);
 
             if (NativeMethods.GetForegroundWindow() != expectedSourceWindowHandle)
             {
                 return SelectionReadResult.Failed(SelectionReadStatus.Unavailable);
             }
 
-            return SelectionValidation.EvaluateSingleSelection(
-                foregroundHwnd,
-                (int)foregroundPid,
-                _ownProcessId,
-                isPassword: false,
-                rangeCount: 1,
-                selectedText,
-                runtimeId,
-                clonedRange,
-                anchorPoint);
+            return result;
         }
         catch (OperationCanceledException)
         {
@@ -174,6 +133,69 @@ internal sealed class UiaSelectionReader : ISelectionReader
             // Fail closed on any UI Automation error.
             return SelectionReadResult.Failed(SelectionReadStatus.Unsupported);
         }
+    }
+
+    internal static SelectionReadResult ReadSelectionFromElement(
+        AutomationElement element,
+        nint sourceWindowHandle,
+        int sourceProcessId,
+        int ownProcessId,
+        ScreenPoint anchorPoint)
+    {
+        int elementPid = element.Current.ProcessId;
+        if (elementPid == ownProcessId)
+        {
+            return SelectionReadResult.Failed(SelectionReadStatus.OwnWindow);
+        }
+
+        bool? isPassword = TryGetIsPassword(element);
+        if (isPassword != false)
+        {
+            return SelectionReadResult.Failed(SelectionReadStatus.PasswordField);
+        }
+
+        int[]? runtimeId = TryGetRuntimeId(element);
+        if (runtimeId is null || runtimeId.Length == 0)
+        {
+            return SelectionReadResult.Failed(SelectionReadStatus.Unavailable);
+        }
+
+        if (!element.TryGetCurrentPattern(TextPattern.Pattern, out object? patternObj) ||
+            patternObj is not TextPattern textPattern)
+        {
+            return SelectionReadResult.Failed(SelectionReadStatus.Unsupported);
+        }
+
+        TextPatternRange[]? ranges = textPattern.GetSelection();
+        int rangeCount = ranges?.Length ?? 0;
+        if (rangeCount != 1)
+        {
+            return SelectionValidation.EvaluateSingleSelection(
+                sourceWindowHandle,
+                sourceProcessId,
+                ownProcessId,
+                isPassword: false,
+                rangeCount,
+                text: null,
+                elementRuntimeId: runtimeId,
+                nativeRangeToken: null,
+                anchorPoint);
+        }
+
+        TextPatternRange selectedRange = ranges![0];
+        string? selectedText = selectedRange.GetText(-1);
+        TextPatternRange? clonedRange = TryCloneRange(selectedRange);
+
+        return SelectionValidation.EvaluateSingleSelection(
+            sourceWindowHandle,
+            sourceProcessId,
+            ownProcessId,
+            isPassword: false,
+            rangeCount: 1,
+            selectedText,
+            runtimeId,
+            clonedRange,
+            anchorPoint);
     }
 
     private RevalidationResult RevalidateCore(SelectionSnapshot snapshot, CancellationToken cancellationToken)
@@ -275,7 +297,7 @@ internal sealed class UiaSelectionReader : ISelectionReader
         }
     }
 
-    private static bool? TryGetIsPassword(AutomationElement element)
+    internal static bool? TryGetIsPassword(AutomationElement element)
     {
         try
         {

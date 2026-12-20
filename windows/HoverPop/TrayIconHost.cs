@@ -9,12 +9,11 @@ internal sealed class TrayIconHost : IDisposable
     private readonly WinForms.NotifyIcon _notifyIcon;
     private readonly WinForms.ContextMenuStrip _contextMenu;
     private readonly Icon _icon;
-    private readonly nint _hIcon;
     private bool _disposed;
 
     public TrayIconHost(Action onQuitRequested)
     {
-        (_icon, _hIcon) = CreateTrayIcon();
+        _icon = CreateTrayIcon();
 
         _contextMenu = new WinForms.ContextMenuStrip();
         var quitItem = new WinForms.ToolStripMenuItem("Quit HoverPop");
@@ -30,7 +29,7 @@ internal sealed class TrayIconHost : IDisposable
         };
     }
 
-    private static (Icon Icon, nint Handle) CreateTrayIcon()
+    private static Icon CreateTrayIcon()
     {
         using var bitmap = new Bitmap(32, 32);
         using var g = Graphics.FromImage(bitmap);
@@ -53,9 +52,15 @@ internal sealed class TrayIconHost : IDisposable
         }
 
         nint hIcon = bitmap.GetHicon();
-        var icon = (Icon)Icon.FromHandle(hIcon).Clone();
-        NativeMethods.DestroyIcon(hIcon);
-        return (icon, 0);
+        try
+        {
+            using var tempIcon = Icon.FromHandle(hIcon);
+            return (Icon)tempIcon.Clone();
+        }
+        finally
+        {
+            NativeMethods.DestroyIcon(hIcon);
+        }
     }
 
     private static GraphicsPath CreateRoundedRect(Rectangle bounds, int radius)
@@ -79,12 +84,10 @@ internal sealed class TrayIconHost : IDisposable
 
         _disposed = true;
         _notifyIcon.Visible = false;
+        _notifyIcon.ContextMenuStrip = null;
+        _notifyIcon.Icon = null;
         _notifyIcon.Dispose();
         _contextMenu.Dispose();
         _icon.Dispose();
-        if (_hIcon != 0)
-        {
-            NativeMethods.DestroyIcon(_hIcon);
-        }
     }
 }

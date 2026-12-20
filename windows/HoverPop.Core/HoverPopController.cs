@@ -87,9 +87,11 @@ public sealed class HoverPopController : IDisposable
         }
     }
 
-    public Task TriggerSelectionReadAsync(ScreenPoint anchorPoint)
+    public Task TriggerSelectionReadAsync(ScreenPoint anchorPoint, nint? expectedSourceWindowHandle = null)
     {
-        nint expectedSourceWindow = _getForegroundWindow();
+        nint currentForegroundWindow = _getForegroundWindow();
+        nint expectedSourceWindow = expectedSourceWindowHandle ?? currentForegroundWindow;
+        bool sourceMatchesCurrent = expectedSourceWindow != 0 && currentForegroundWindow == expectedSourceWindow;
         CancellationTokenSource? readCts = null;
         long generation;
 
@@ -107,7 +109,7 @@ public sealed class HoverPopController : IDisposable
             _generation++;
             generation = _generation;
 
-            if (expectedSourceWindow == 0)
+            if (!sourceMatchesCurrent)
             {
                 _trackedSourceWindowHandle = 0;
             }

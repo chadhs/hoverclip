@@ -15,20 +15,30 @@ internal readonly record struct MouseHookEvent(
     MouseHookEventKind Kind,
     MouseButton Button,
     ScreenPoint Point,
-    long TimestampMs);
+    long TimestampMs,
+    ScreenRect? ActivePopupBounds,
+    nint ForegroundWindow);
 
 internal sealed class LowLevelMouseHook : IDisposable
 {
     private readonly Dispatcher _dispatcher;
     private readonly Action<MouseHookEvent> _onEvent;
+    private readonly Func<ScreenRect?> _getPopupBounds;
+    private readonly Func<nint> _getForegroundWindow;
     private readonly NativeMethods.LowLevelMouseProc _proc;
     private nint _hookHandle;
     private bool _disposed;
 
-    public LowLevelMouseHook(Dispatcher dispatcher, Action<MouseHookEvent> onEvent)
+    public LowLevelMouseHook(
+        Dispatcher dispatcher,
+        Action<MouseHookEvent> onEvent,
+        Func<ScreenRect?> getPopupBounds,
+        Func<nint> getForegroundWindow)
     {
         _dispatcher = dispatcher;
         _onEvent = onEvent;
+        _getPopupBounds = getPopupBounds;
+        _getForegroundWindow = getForegroundWindow;
         _proc = HookCallback;
 
         nint moduleHandle = NativeMethods.GetModuleHandleW(null);
@@ -41,20 +51,21 @@ internal sealed class LowLevelMouseHook : IDisposable
 
     private nint HookCallback(int nCode, nint wParam, nint lParam)
     {
-        // Keep the low-level mouse hook callback minimal: extract struct and post asynchronously.
+        // Keep the low-level mouse hook callback minimal and non-blocking:
+        // snapshot cached button bounds + foreground HWND and post asynchronously at Normal priority.
         if (nCode >= 0 && !_disposed)
         {
             int message = unchecked((int)wParam);
             if (TryBuildEvent(message, lParam, out MouseHookEvent mouseEvent))
             {
-                _ = _dispatcher.BeginInvoke(DispatcherPriority.Input, _onEvent, mouseEvent);
+                _ = _dispatcher.BeginInvoke(DispatcherPriority.Normal, _onEvent, mouseEvent);
             }
         }
 
         return NativeMethods.CallNextHookEx(_hookHandle, nCode, wParam, lParam);
     }
 
-    private static bool TryBuildEvent(int message, nint lParam, out MouseHookEvent mouseEvent)
+    private bool TryBuildEvent(int message, nint lParam, out MouseHookEvent mouseEvent)
     {
         switch (message)
         {
@@ -74,15 +85,17 @@ internal sealed class LowLevelMouseHook : IDisposable
         var hookData = Marshal.PtrToStructure<NativeMethods.MSLLHOOKSTRUCT>(lParam);
         var point = new ScreenPoint(hookData.pt.X, hookData.pt.Y);
         long timestamp = Environment.TickCount64;
+        ScreenRect? activePopupBounds = _getPopupBounds();
+        nint foregroundWindow = _getForegroundWindow();
 
         mouseEvent = message switch
         {
-            NativeMethods.WM_LBUTTONDOWN => new MouseHookEvent(MouseHookEventKind.Down, MouseButton.Left, point, timestamp),
-            NativeMethods.WM_LBUTTONUP => new MouseHookEvent(MouseHookEventKind.Up, MouseButton.Left, point, timestamp),
-            NativeMethods.WM_RBUTTONDOWN => new MouseHookEvent(MouseHookEventKind.Down, MouseButton.Right, point, timestamp),
-            NativeMethods.WM_MBUTTONDOWN => new MouseHookEvent(MouseHookEventKind.Down, MouseButton.Middle, point, timestamp),
-            NativeMethods.WM_XBUTTONDOWN => new MouseHookEvent(MouseHookEventKind.Down, MouseButton.Other, point, timestamp),
-            NativeMethods.WM_MOUSEWHEEL or NativeMethods.WM_MOUSEHWHEEL => new MouseHookEvent(MouseHookEventKind.Wheel, MouseButton.Other, point, timestamp),
+            NativeMethods.WM_LBUTTONDOWN => new MouseHookEvent(MouseHookEventKind.Down, MouseButton.Left, point, timestamp, activePopupBounds, foregroundWindow),
+            NativeMethods.WM_LBUTTONUP => new MouseHookEvent(MouseHookEventKind.Up, MouseButton.Left, point, timestamp, activePopupBounds, foregroundWindow),
+            NativeMethods.WM_RBUTTONDOWN => new MouseHookEvent(MouseHookEventKind.Down, MouseButton.Right, point, timestamp, activePopupBounds, foregroundWindow),
+            NativeMethods.WM_MBUTTONDOWN => new MouseHookEvent(MouseHookEventKind.Down, MouseButton.Middle, point, timestamp, activePopupBounds, foregroundWindow),
+            NativeMethods.WM_XBUTTONDOWN => new MouseHookEvent(MouseHookEventKind.Down, MouseButton.Other, point, timestamp, activePopupBounds, foregroundWindow),
+            NativeMethods.WM_MOUSEWHEEL or NativeMethods.WM_MOUSEHWHEEL => new MouseHookEvent(MouseHookEventKind.Wheel, MouseButton.Other, point, timestamp, activePopupBounds, foregroundWindow),
             _ => default
         };
 

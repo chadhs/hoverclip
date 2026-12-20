@@ -17,7 +17,8 @@ public enum GestureAction
 
 public sealed record GestureDecision(
     GestureAction Action,
-    ScreenPoint AnchorPoint = default);
+    ScreenPoint AnchorPoint = default,
+    nint SourceWindowHandle = 0);
 
 public sealed class SelectionGestureTracker
 {
@@ -28,10 +29,12 @@ public sealed class SelectionGestureTracker
     private bool _leftButtonDown;
     private bool _pressedInsidePopup;
     private ScreenPoint _leftDownPoint;
+    private nint _leftDownWindowHandle;
 
     private bool _hasPreviousClick;
     private ScreenPoint _previousClickPoint;
     private long _previousClickTimestampMs;
+    private nint _previousClickWindowHandle;
 
     public SelectionGestureTracker(
         int dragThresholdPx = 5,
@@ -47,7 +50,8 @@ public sealed class SelectionGestureTracker
         MouseButton button,
         ScreenPoint point,
         long timestampMs,
-        ScreenRect? activePopupBounds)
+        ScreenRect? activePopupBounds,
+        nint sourceWindowHandle)
     {
         bool insidePopup = activePopupBounds.HasValue && activePopupBounds.Value.Contains(point);
 
@@ -55,7 +59,9 @@ public sealed class SelectionGestureTracker
         {
             _leftButtonDown = false;
             _pressedInsidePopup = false;
+            _leftDownWindowHandle = 0;
             _hasPreviousClick = false;
+            _previousClickWindowHandle = 0;
             return insidePopup
                 ? new GestureDecision(GestureAction.None)
                 : new GestureDecision(GestureAction.Dismiss);
@@ -64,15 +70,23 @@ public sealed class SelectionGestureTracker
         _leftButtonDown = true;
         _pressedInsidePopup = insidePopup;
         _leftDownPoint = point;
+        _leftDownWindowHandle = sourceWindowHandle;
 
         if (insidePopup)
         {
             // Clicking the non-activating Copy button should not start a selection gesture or dismiss before click fires.
             _hasPreviousClick = false;
+            _previousClickWindowHandle = 0;
             return new GestureDecision(GestureAction.None);
         }
 
-        // Always dismiss/cancel pending reads or copy retries on any mouse down outside the popup,
+        if (_hasPreviousClick && _previousClickWindowHandle != sourceWindowHandle)
+        {
+            _hasPreviousClick = false;
+            _previousClickWindowHandle = 0;
+        }
+
+        // Always dismiss/cancel pending reads or in-flight copies on any mouse down outside the popup,
         // even when no popup is currently visible.
         return new GestureDecision(GestureAction.Dismiss);
     }
@@ -81,7 +95,8 @@ public sealed class SelectionGestureTracker
         MouseButton button,
         ScreenPoint point,
         long timestampMs,
-        ScreenRect? activePopupBounds)
+        ScreenRect? activePopupBounds,
+        nint sourceWindowHandle)
     {
         if (button != MouseButton.Left)
         {
@@ -95,8 +110,10 @@ public sealed class SelectionGestureTracker
 
         bool startedInsidePopup = _pressedInsidePopup;
         ScreenPoint downPoint = _leftDownPoint;
+        nint downWindowHandle = _leftDownWindowHandle;
         _leftButtonDown = false;
         _pressedInsidePopup = false;
+        _leftDownWindowHandle = 0;
 
         if (startedInsidePopup)
         {
@@ -108,16 +125,24 @@ public sealed class SelectionGestureTracker
             return new GestureDecision(GestureAction.None);
         }
 
+        if (sourceWindowHandle == 0 || downWindowHandle == 0 || sourceWindowHandle != downWindowHandle)
+        {
+            _hasPreviousClick = false;
+            _previousClickWindowHandle = 0;
+            return new GestureDecision(GestureAction.None);
+        }
+
         int dx = Math.Abs(point.X - downPoint.X);
         int dy = Math.Abs(point.Y - downPoint.Y);
         if (dx >= _dragThresholdPx || dy >= _dragThresholdPx)
         {
             // Drag selection completed.
             _hasPreviousClick = false;
-            return new GestureDecision(GestureAction.TriggerSelectionRead, point);
+            _previousClickWindowHandle = 0;
+            return new GestureDecision(GestureAction.TriggerSelectionRead, point, sourceWindowHandle);
         }
 
-        if (_hasPreviousClick)
+        if (_hasPreviousClick && _previousClickWindowHandle == sourceWindowHandle)
         {
             long elapsed = timestampMs - _previousClickTimestampMs;
             int cdx = Math.Abs(point.X - _previousClickPoint.X);
@@ -131,19 +156,22 @@ public sealed class SelectionGestureTracker
                 // Double-click (or triple-click continuation) completed.
                 _previousClickPoint = point;
                 _previousClickTimestampMs = timestampMs;
-                return new GestureDecision(GestureAction.TriggerSelectionRead, point);
+                _previousClickWindowHandle = sourceWindowHandle;
+                return new GestureDecision(GestureAction.TriggerSelectionRead, point, sourceWindowHandle);
             }
         }
 
         _hasPreviousClick = true;
         _previousClickPoint = point;
         _previousClickTimestampMs = timestampMs;
+        _previousClickWindowHandle = sourceWindowHandle;
         return new GestureDecision(GestureAction.None);
     }
 
     public GestureDecision OnMouseWheel(ScreenRect? activePopupBounds = null)
     {
         _hasPreviousClick = false;
+        _previousClickWindowHandle = 0;
         return new GestureDecision(GestureAction.Dismiss);
     }
 
@@ -151,6 +179,8 @@ public sealed class SelectionGestureTracker
     {
         _leftButtonDown = false;
         _pressedInsidePopup = false;
+        _leftDownWindowHandle = 0;
         _hasPreviousClick = false;
+        _previousClickWindowHandle = 0;
     }
 }

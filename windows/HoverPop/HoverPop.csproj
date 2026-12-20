@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\HoverPop.Core\HoverPop.Core.csproj" />
+    <InternalsVisibleTo Include="HoverPop.SmokeTests" />
   </ItemGroup>
 
 </Project>
