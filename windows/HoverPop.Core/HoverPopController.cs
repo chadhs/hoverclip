@@ -14,17 +14,32 @@ public interface ISelectionReader
 
 public interface IClipboardWriter
 {
-    Task<CopyAttemptResult> WritePlainTextAsync(
+    Task<ActionResult> WritePlainTextAsync(
         string text,
         nint expectedForegroundWindow,
         CancellationToken cancellationToken);
+}
+
+public interface IShortcutSender
+{
+    // Sends the app's own editing shortcut (Ctrl+X or Ctrl+V) to the expected foreground window.
+    Task<ActionResult> SendAsync(
+        HoverPopAction action,
+        nint expectedForegroundWindow,
+        CancellationToken cancellationToken);
+}
+
+public interface IUrlLauncher
+{
+    // Opens validated HTTP or HTTPS addresses in the default browser, confirming large batches.
+    Task<ActionResult> OpenAsync(IReadOnlyList<string> urls, CancellationToken cancellationToken);
 }
 
 public interface IPopupView
 {
     bool IsVisible { get; }
     ScreenRect? BoundsPhysical { get; }
-    void ShowAt(ScreenPoint anchorPoint);
+    void ShowAt(ScreenPoint anchorPoint, ToolbarModel toolbar);
     void Hide();
 }
 
@@ -43,11 +58,14 @@ public sealed class HoverPopController : IDisposable
 {
     private readonly ISelectionReader _selectionReader;
     private readonly IClipboardWriter _clipboardWriter;
+    private readonly IShortcutSender? _shortcutSender;
+    private readonly IUrlLauncher? _urlLauncher;
     private readonly IPopupView _popupView;
     private readonly Func<nint> _getForegroundWindow;
     private readonly IDelayScheduler _delayScheduler;
     private readonly TimeSpan _selectionReadDelay;
     private readonly TimeSpan _autoDismissDelay;
+    private readonly IReadOnlyList<TimeSpan> _readRetryDelays;
     private readonly object _gate = new();
 
     private long _generation;
@@ -55,6 +73,8 @@ public sealed class HoverPopController : IDisposable
     private CancellationTokenSource? _autoDismissCts;
     private CancellationTokenSource? _pendingCopyCts;
     private SelectionSnapshot? _activeSnapshot;
+    private ToolbarModel? _activeToolbar;
+    private IReadOnlyList<string> _activeLinks = [];
     private nint _trackedSourceWindowHandle;
     private bool _disposed;
 
@@ -65,16 +85,31 @@ public sealed class HoverPopController : IDisposable
         Func<nint> getForegroundWindow,
         IDelayScheduler? delayScheduler = null,
         TimeSpan? selectionReadDelay = null,
-        TimeSpan? autoDismissDelay = null)
+        TimeSpan? autoDismissDelay = null,
+        IShortcutSender? shortcutSender = null,
+        IUrlLauncher? urlLauncher = null,
+        IReadOnlyList<TimeSpan>? readRetryDelays = null)
     {
         _selectionReader = selectionReader;
         _clipboardWriter = clipboardWriter;
+        _shortcutSender = shortcutSender;
+        _urlLauncher = urlLauncher;
         _popupView = popupView;
         _getForegroundWindow = getForegroundWindow;
         _delayScheduler = delayScheduler ?? new SystemDelayScheduler();
         _selectionReadDelay = selectionReadDelay ?? TimeSpan.FromMilliseconds(90);
         _autoDismissDelay = autoDismissDelay ?? TimeSpan.FromSeconds(5);
+        _readRetryDelays = readRetryDelays ?? DefaultReadRetryDelays;
     }
+
+    // Chromium (Edge, Chrome, Electron apps) enables its accessibility tree on the first UI Automation
+    // request and publishes selection changes asynchronously, so an early read can miss a real selection.
+    public static readonly IReadOnlyList<TimeSpan> DefaultReadRetryDelays =
+    [
+        TimeSpan.FromMilliseconds(150),
+        TimeSpan.FromMilliseconds(250),
+        TimeSpan.FromMilliseconds(400)
+    ];
 
     public SelectionSnapshot? ActiveSnapshot
     {
@@ -105,7 +140,7 @@ public sealed class HoverPopController : IDisposable
             CancelPendingReadLocked();
             CancelAutoDismissLocked();
             CancelPendingCopyLocked();
-            _activeSnapshot = null;
+            ClearActiveSelectionLocked();
             _generation++;
             generation = _generation;
 
@@ -160,6 +195,34 @@ public sealed class HoverPopController : IDisposable
             SelectionReadResult result = await _selectionReader
                 .ReadSelectionAsync(anchorPoint, expectedSourceWindow, token);
 
+            foreach (TimeSpan retryDelay in _readRetryDelays)
+            {
+                if (IsStale(generation, token))
+                {
+                    return;
+                }
+
+                if (result.IsValid || !SelectionValidation.IsRetryable(result.Status))
+                {
+                    break;
+                }
+
+                await _delayScheduler.DelayAsync(retryDelay, token);
+
+                if (IsStale(generation, token))
+                {
+                    return;
+                }
+
+                if (_getForegroundWindow() != expectedSourceWindow)
+                {
+                    DismissIfGenerationMatches(generation);
+                    return;
+                }
+
+                result = await _selectionReader.ReadSelectionAsync(anchorPoint, expectedSourceWindow, token);
+            }
+
             if (IsStale(generation, token))
             {
                 return;
@@ -174,6 +237,14 @@ public sealed class HoverPopController : IDisposable
                 return;
             }
 
+            IReadOnlyList<string> links = WebActions.Links(result.Snapshot.Text);
+            ToolbarModel toolbar = ToolbarActions.ForSelection(result.Snapshot, links);
+            if (toolbar.Actions.Count == 0)
+            {
+                DismissIfGenerationMatches(generation);
+                return;
+            }
+
             CancellationTokenSource dismissCts;
             lock (_gate)
             {
@@ -183,13 +254,15 @@ public sealed class HoverPopController : IDisposable
                 }
 
                 _activeSnapshot = result.Snapshot;
+                _activeToolbar = toolbar;
+                _activeLinks = links;
                 _trackedSourceWindowHandle = result.Snapshot.SourceWindowHandle;
                 CancelAutoDismissLocked();
                 dismissCts = new CancellationTokenSource();
                 _autoDismissCts = dismissCts;
             }
 
-            _popupView.ShowAt(result.Snapshot.AnchorPoint);
+            _popupView.ShowAt(result.Snapshot.AnchorPoint, toolbar);
             _ = RunAutoDismissAsync(generation, dismissCts);
         }
         catch (OperationCanceledException)
@@ -224,9 +297,26 @@ public sealed class HoverPopController : IDisposable
         }
     }
 
-    public async Task<CopyAttemptResult> ExecuteExplicitCopyAsync(CancellationToken cancellationToken = default)
+    public ToolbarModel? ActiveToolbar
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _activeToolbar;
+            }
+        }
+    }
+
+    public Task<ActionResult> ExecuteExplicitCopyAsync(CancellationToken cancellationToken = default) =>
+        ExecuteActionAsync(HoverPopAction.Copy, cancellationToken);
+
+    public async Task<ActionResult> ExecuteActionAsync(
+        HoverPopAction action,
+        CancellationToken cancellationToken = default)
     {
         SelectionSnapshot? snapshot;
+        IReadOnlyList<string> links;
         CancellationTokenSource copyCts;
         long generation;
 
@@ -234,20 +324,27 @@ public sealed class HoverPopController : IDisposable
         {
             if (_disposed)
             {
-                return CopyAttemptResult.Failure("Controller is disposed.");
+                return ActionResult.Failure("Controller is disposed.");
             }
 
             snapshot = _activeSnapshot;
             if (snapshot is null)
             {
-                return CopyAttemptResult.Failure("No active selection.");
+                return ActionResult.Failure("No active selection.");
             }
+
+            if (_activeToolbar is null || !_activeToolbar.Actions.Contains(action))
+            {
+                return ActionResult.Failure("Action is not available for this selection.");
+            }
+
+            links = _activeLinks;
 
             // Invalidate active popup and cancel pending timers/reads/copies immediately.
             CancelPendingReadLocked();
             CancelAutoDismissLocked();
             CancelPendingCopyLocked();
-            _activeSnapshot = null;
+            ClearActiveSelectionLocked();
             _generation++;
             generation = _generation;
             _trackedSourceWindowHandle = snapshot.SourceWindowHandle;
@@ -268,48 +365,78 @@ public sealed class HoverPopController : IDisposable
             }
             catch (OperationCanceledException)
             {
-                return CopyAttemptResult.Failure("Revalidation cancelled.");
+                return ActionResult.Failure("Revalidation cancelled.");
             }
             catch
             {
-                return CopyAttemptResult.Failure("Revalidation failed.");
+                return ActionResult.Failure("Revalidation failed.");
             }
 
             if (IsStale(generation, copyToken))
             {
-                return CopyAttemptResult.Failure("Copy superseded by a newer action.");
+                return ActionResult.Failure("Copy superseded by a newer action.");
             }
 
             if (!validation.IsValid)
             {
-                return CopyAttemptResult.Failure(validation.FailureReason ?? "Selection is stale.");
+                return ActionResult.Failure(validation.FailureReason ?? "Selection is stale.");
             }
 
             if (_getForegroundWindow() != snapshot.SourceWindowHandle)
             {
                 DismissIfGenerationMatches(generation);
-                return CopyAttemptResult.Failure("Source window lost focus.");
+                return ActionResult.Failure("Source window lost focus.");
             }
 
             try
             {
-                return await _clipboardWriter.WritePlainTextAsync(
-                    snapshot.Text,
-                    snapshot.SourceWindowHandle,
-                    copyToken);
+                return await PerformAsync(action, snapshot, links, copyToken);
             }
             catch (OperationCanceledException)
             {
-                return CopyAttemptResult.Failure("Clipboard write cancelled.");
+                return ActionResult.Failure($"{action} cancelled.");
             }
             catch
             {
-                return CopyAttemptResult.Failure("Clipboard write failed.");
+                return ActionResult.Failure($"{action} failed.");
             }
         }
         finally
         {
             ReleasePendingCopyCts(copyCts, generation);
+        }
+    }
+
+    private Task<ActionResult> PerformAsync(
+        HoverPopAction action,
+        SelectionSnapshot snapshot,
+        IReadOnlyList<string> links,
+        CancellationToken token)
+    {
+        switch (action)
+        {
+            case HoverPopAction.Copy:
+                return _clipboardWriter.WritePlainTextAsync(snapshot.Text, snapshot.SourceWindowHandle, token);
+
+            case HoverPopAction.Cut:
+            case HoverPopAction.Paste:
+                return _shortcutSender is null
+                    ? Task.FromResult(ActionResult.Failure("Keyboard shortcuts are unavailable."))
+                    : _shortcutSender.SendAsync(action, snapshot.SourceWindowHandle, token);
+
+            case HoverPopAction.Search:
+                string? searchUrl = WebActions.Search(snapshot.Text);
+                return searchUrl is null || _urlLauncher is null
+                    ? Task.FromResult(ActionResult.Failure("Search is unavailable."))
+                    : _urlLauncher.OpenAsync([searchUrl], token);
+
+            case HoverPopAction.OpenLink:
+                return links.Count == 0 || _urlLauncher is null
+                    ? Task.FromResult(ActionResult.Failure("No links to open."))
+                    : _urlLauncher.OpenAsync(links, token);
+
+            default:
+                return Task.FromResult(ActionResult.Failure("Unknown action."));
         }
     }
 
@@ -347,7 +474,7 @@ public sealed class HoverPopController : IDisposable
             }
 
             _generation++;
-            _activeSnapshot = null;
+            ClearActiveSelectionLocked();
             _trackedSourceWindowHandle = 0;
             CancelPendingReadLocked();
             CancelAutoDismissLocked();
@@ -376,7 +503,7 @@ public sealed class HoverPopController : IDisposable
             }
 
             shouldHide = _activeSnapshot is not null;
-            _activeSnapshot = null;
+            ClearActiveSelectionLocked();
             _trackedSourceWindowHandle = 0;
             CancelAutoDismissLocked();
         }
@@ -385,6 +512,13 @@ public sealed class HoverPopController : IDisposable
         {
             _popupView.Hide();
         }
+    }
+
+    private void ClearActiveSelectionLocked()
+    {
+        _activeSnapshot = null;
+        _activeToolbar = null;
+        _activeLinks = [];
     }
 
     private void CancelPendingReadLocked()
@@ -474,7 +608,7 @@ public sealed class HoverPopController : IDisposable
 
             _disposed = true;
             _generation++;
-            _activeSnapshot = null;
+            ClearActiveSelectionLocked();
             _trackedSourceWindowHandle = 0;
             CancelPendingReadLocked();
             CancelAutoDismissLocked();

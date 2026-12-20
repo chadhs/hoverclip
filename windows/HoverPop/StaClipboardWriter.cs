@@ -20,7 +20,7 @@ internal sealed class StaClipboardWriter : IClipboardWriter
         _getForegroundWindow = getForegroundWindow ?? NativeMethods.GetForegroundWindow;
     }
 
-    public async Task<CopyAttemptResult> WritePlainTextAsync(
+    public async Task<ActionResult> WritePlainTextAsync(
         string text,
         nint expectedForegroundWindow,
         CancellationToken cancellationToken)
@@ -29,14 +29,14 @@ internal sealed class StaClipboardWriter : IClipboardWriter
 
         if (expectedForegroundWindow == 0)
         {
-            return CopyAttemptResult.Failure("Source window is unavailable.");
+            return ActionResult.Failure("Source window is unavailable.");
         }
 
         cancellationToken.ThrowIfCancellationRequested();
 
         if (_getForegroundWindow() != expectedForegroundWindow)
         {
-            return CopyAttemptResult.Failure("Source window lost focus.");
+            return ActionResult.Failure("Source window lost focus.");
         }
 
         try
@@ -52,11 +52,11 @@ internal sealed class StaClipboardWriter : IClipboardWriter
         }
         catch (Exception)
         {
-            return CopyAttemptResult.Failure("Clipboard could not be updated.");
+            return ActionResult.Failure("Clipboard could not be updated.");
         }
     }
 
-    private CopyAttemptResult WritePlainTextOnSta(
+    private ActionResult WritePlainTextOnSta(
         string text,
         nint expectedForegroundWindow,
         CancellationToken cancellationToken)
@@ -65,13 +65,13 @@ internal sealed class StaClipboardWriter : IClipboardWriter
 
         if (_getForegroundWindow() != expectedForegroundWindow)
         {
-            return CopyAttemptResult.Failure("Source window lost focus.");
+            return ActionResult.Failure("Source window lost focus.");
         }
 
         nint ownerWindow = _getClipboardOwnerWindow();
         if (ownerWindow == 0 || !NativeMethods.IsWindow(ownerWindow))
         {
-            return CopyAttemptResult.Failure("Clipboard owner window is unavailable.");
+            return ActionResult.Failure("Clipboard owner window is unavailable.");
         }
 
         nuint byteCount;
@@ -81,14 +81,14 @@ internal sealed class StaClipboardWriter : IClipboardWriter
         }
         catch (OverflowException)
         {
-            return CopyAttemptResult.Failure("Clipboard text is too large.");
+            return ActionResult.Failure("Clipboard text is too large.");
         }
 
         // Prepare movable UTF-16 memory before opening or mutating the clipboard.
         nint hGlobal = NativeMethods.GlobalAlloc(NativeMethods.GMEM_MOVEABLE, byteCount);
         if (hGlobal == 0)
         {
-            return CopyAttemptResult.Failure("Clipboard memory allocation failed.");
+            return ActionResult.Failure("Clipboard memory allocation failed.");
         }
 
         bool ownershipTransferred = false;
@@ -99,7 +99,7 @@ internal sealed class StaClipboardWriter : IClipboardWriter
             nint lockedPtr = NativeMethods.GlobalLock(hGlobal);
             if (lockedPtr == 0)
             {
-                return CopyAttemptResult.Failure("Clipboard memory lock failed.");
+                return ActionResult.Failure("Clipboard memory lock failed.");
             }
 
             try
@@ -120,13 +120,13 @@ internal sealed class StaClipboardWriter : IClipboardWriter
             cancellationToken.ThrowIfCancellationRequested();
             if (_getForegroundWindow() != expectedForegroundWindow)
             {
-                return CopyAttemptResult.Failure("Source window lost focus.");
+                return ActionResult.Failure("Source window lost focus.");
             }
 
             // Single-attempt Win32 clipboard write with a valid non-null owner HWND; no retries.
             if (!NativeMethods.OpenClipboard(ownerWindow))
             {
-                return CopyAttemptResult.Failure("Clipboard is busy.");
+                return ActionResult.Failure("Clipboard is busy.");
             }
 
             clipboardOpen = true;
@@ -134,22 +134,22 @@ internal sealed class StaClipboardWriter : IClipboardWriter
             cancellationToken.ThrowIfCancellationRequested();
             if (_getForegroundWindow() != expectedForegroundWindow)
             {
-                return CopyAttemptResult.Failure("Source window lost focus.");
+                return ActionResult.Failure("Source window lost focus.");
             }
 
             if (!NativeMethods.EmptyClipboard())
             {
-                return CopyAttemptResult.Failure("Clipboard could not be cleared.");
+                return ActionResult.Failure("Clipboard could not be cleared.");
             }
 
             if (NativeMethods.SetClipboardData(NativeMethods.CF_UNICODETEXT, hGlobal) == 0)
             {
-                return CopyAttemptResult.Failure("Clipboard could not be updated.");
+                return ActionResult.Failure("Clipboard could not be updated.");
             }
 
             // Ownership of hGlobal transfers to Windows only when SetClipboardData succeeds.
             ownershipTransferred = true;
-            return CopyAttemptResult.Success();
+            return ActionResult.Success();
         }
         finally
         {

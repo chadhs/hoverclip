@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using HoverPop;
@@ -46,16 +47,34 @@ internal static class Program
         };
         AutomationProperties.SetAutomationId(passwordBox, "SecretPasswordBox");
 
+        // Chromium-style layout: the TextPattern provider is a document, and focus can sit on a
+        // focusable child inside it or on an unrelated control while the pointer is over the document.
+        var embeddedButton = new Button { Content = "inside" };
+        AutomationProperties.SetAutomationId(embeddedButton, "EmbeddedButton");
+        var documentBox = new RichTextBox
+        {
+            IsDocumentEnabled = true,
+            Document = new FlowDocument(new Paragraph(new Run("alpha document beta")))
+            {
+                Blocks = { new BlockUIContainer(embeddedButton) }
+            }
+        };
+        AutomationProperties.SetAutomationId(documentBox, "DocumentBox");
+        var outsideButton = new Button { Content = "outside" };
+        AutomationProperties.SetAutomationId(outsideButton, "OutsideButton");
+
         var panel = new StackPanel();
         panel.Children.Add(safeTextBox);
         panel.Children.Add(emptySelectionTextBox);
         panel.Children.Add(passwordBox);
+        panel.Children.Add(documentBox);
+        panel.Children.Add(outsideButton);
 
         var window = new Window
         {
             Title = "HoverPop UIA Smoke Fixture",
             Width = 320,
-            Height = 160,
+            Height = 320,
             ShowInTaskbar = false,
             ShowActivated = false,
             Content = panel
@@ -78,6 +97,8 @@ internal static class Program
             safeTextBox.Select(6, 8);
             emptySelectionTextBox.Select(0, 0);
             passwordBox.SelectAll();
+            TextPointer wordStart = FindTextPosition(documentBox.Document, "document");
+            documentBox.Selection.Select(wordStart, wordStart.GetPositionAtOffset("document".Length)!);
 
             nint hwnd = new WindowInteropHelper(window).Handle;
             int currentPid = Environment.ProcessId;
@@ -127,7 +148,7 @@ internal static class Program
             return 1;
         }
 
-        Console.WriteLine("PASS  Windows UIA smoke test: safe TextBox, PasswordBox fail-closed, empty selection, and own-window guard.");
+        Console.WriteLine("PASS  Windows UIA smoke test: safe TextBox, PasswordBox fail-closed, empty selection, own-window guard, and document selection found from a child or the pointer.");
         if (runClipboardTests)
         {
             Console.WriteLine("PASS  Windows clipboard smoke test: hidden popup owner HWND Unicode write and busy-clipboard sentinel preservation.");
@@ -154,19 +175,19 @@ internal static class Program
 
     private static void RunClipboardSmokeChecks(Dispatcher dispatcher, nint fixtureHwnd)
     {
-        CopyPopupWindow popupWindow = dispatcher.Invoke(() => new CopyPopupWindow());
+        ToolbarPopupWindow popupWindow = dispatcher.Invoke(() => new ToolbarPopupWindow());
         try
         {
             nint ownerHwnd = popupWindow.GetClipboardOwnerHandle();
             if (ownerHwnd == 0 || !NativeMethods.IsWindow(ownerHwnd))
             {
-                throw new InvalidOperationException("Hidden CopyPopupWindow did not provide a valid clipboard owner HWND.");
+                throw new InvalidOperationException("Hidden ToolbarPopupWindow did not provide a valid clipboard owner HWND.");
             }
 
             bool popupVisible = dispatcher.Invoke(() => popupWindow.IsVisible);
             if (popupVisible)
             {
-                throw new InvalidOperationException("CopyPopupWindow must remain hidden when creating its clipboard owner handle.");
+                throw new InvalidOperationException("ToolbarPopupWindow must remain hidden when creating its clipboard owner handle.");
             }
 
             var writer = new StaClipboardWriter(
@@ -176,7 +197,7 @@ internal static class Program
 
             // 1. Unicode plain-text write succeeds via single-attempt Win32 CF_UNICODETEXT.
             const string unicodeSample = "café — 日本語 🚀\r\nHoverPop";
-            CopyAttemptResult unicodeResult = writer
+            ActionResult unicodeResult = writer
                 .WritePlainTextAsync(unicodeSample, fixtureHwnd, CancellationToken.None)
                 .GetAwaiter()
                 .GetResult();
@@ -196,7 +217,7 @@ internal static class Program
             // 2. When another thread holds the clipboard open, write fails cleanly without retrying
             // and leaves the existing sentinel untouched.
             const string sentinel = "HOVERPOP-CLIPBOARD-SENTINEL-9d12a3a";
-            CopyAttemptResult sentinelResult = writer
+            ActionResult sentinelResult = writer
                 .WritePlainTextAsync(sentinel, fixtureHwnd, CancellationToken.None)
                 .GetAwaiter()
                 .GetResult();
@@ -269,7 +290,7 @@ internal static class Program
                     throw new InvalidOperationException("Clipboard holder thread failed.", holderFailure);
                 }
 
-                CopyAttemptResult busyResult = writer
+                ActionResult busyResult = writer
                     .WritePlainTextAsync("SHOULD-NOT-OVERWRITE", fixtureHwnd, CancellationToken.None)
                     .GetAwaiter()
                     .GetResult();
@@ -385,6 +406,64 @@ internal static class Program
             throw new InvalidOperationException(
                 $"Expected OwnWindow when ownProcessId matches fixture PID, got Status={ownResult.Status}.");
         }
+
+        RunDocumentSearchSmokeChecks(root, simulatedOwnPid);
+    }
+
+    private static void RunDocumentSearchSmokeChecks(AutomationElement root, int simulatedOwnPid)
+    {
+        AutomationElement documentElement = FindByAutomationIdWithRetry(root, "DocumentBox");
+        AutomationElement embeddedButton = FindByAutomationIdWithRetry(root, "EmbeddedButton");
+        AutomationElement outsideButton = FindByAutomationIdWithRetry(root, "OutsideButton");
+        int[] documentRuntimeId = documentElement.GetRuntimeId();
+
+        // 5. Focus on a child without TextPattern: the reader walks up to the document.
+        UiaSelectionReader.SelectionProbe fromChild = UiaSelectionReader.Probe(
+            embeddedButton, null, simulatedOwnPid, CancellationToken.None);
+        if (fromChild.Status != SelectionReadStatus.Valid || fromChild.Text != "document" ||
+            !SelectionValidation.RuntimeIdsMatch(documentRuntimeId, fromChild.RuntimeId))
+        {
+            throw new InvalidOperationException(
+                $"Expected the document selection from its child, got Status={fromChild.Status}, Text='{fromChild.Text}'.");
+        }
+
+        // 6. Focus elsewhere, pointer over the document: the reader falls back to the pointer element.
+        UiaSelectionReader.SelectionProbe fromPointer = UiaSelectionReader.Probe(
+            outsideButton, documentElement, simulatedOwnPid, CancellationToken.None);
+        if (fromPointer.Status != SelectionReadStatus.Valid || fromPointer.Text != "document" ||
+            !SelectionValidation.RuntimeIdsMatch(documentRuntimeId, fromPointer.RuntimeId))
+        {
+            throw new InvalidOperationException(
+                $"Expected the document selection from the pointer element, got Status={fromPointer.Status}, Text='{fromPointer.Text}'.");
+        }
+
+        // 7. A focused password box still fails closed even when the pointer is over a selection.
+        AutomationElement passwordElement = FindByAutomationIdWithRetry(root, "SecretPasswordBox");
+        UiaSelectionReader.SelectionProbe fromPassword = UiaSelectionReader.Probe(
+            passwordElement, documentElement, simulatedOwnPid, CancellationToken.None);
+        if (fromPassword.Status != SelectionReadStatus.PasswordField)
+        {
+            throw new InvalidOperationException(
+                $"Expected PasswordField when a password box has focus, got Status={fromPassword.Status}.");
+        }
+    }
+
+    private static TextPointer FindTextPosition(FlowDocument document, string word)
+    {
+        for (TextPointer? pointer = document.ContentStart; pointer is not null; pointer = pointer.GetNextContextPosition(LogicalDirection.Forward))
+        {
+            if (pointer.GetPointerContext(LogicalDirection.Forward) == TextPointerContext.Text)
+            {
+                string run = pointer.GetTextInRun(LogicalDirection.Forward);
+                int index = run.IndexOf(word, StringComparison.Ordinal);
+                if (index >= 0)
+                {
+                    return pointer.GetPositionAtOffset(index)!;
+                }
+            }
+        }
+
+        throw new InvalidOperationException($"Could not find '{word}' in the fixture document.");
     }
 
     private static AutomationElement FindByAutomationIdWithRetry(AutomationElement root, string automationId)

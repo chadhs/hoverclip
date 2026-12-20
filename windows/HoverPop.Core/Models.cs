@@ -40,7 +40,11 @@ public sealed record SelectionSnapshot(
     int[]? ElementRuntimeId,
     string Text,
     object? NativeRangeToken,
-    ScreenPoint AnchorPoint);
+    ScreenPoint AnchorPoint)
+{
+    // Terminals treat Ctrl+X as a shell key rather than Cut, so the toolbar omits Cut there.
+    public bool IsTerminal { get; init; }
+}
 
 public sealed record SelectionReadResult(
     SelectionReadStatus Status,
@@ -63,10 +67,22 @@ public sealed record RevalidationResult(
     public static RevalidationResult Invalid(string reason) => new(false, reason);
 }
 
-public sealed record CopyAttemptResult(
+// Toolbar order matches the macOS default: Open link, Search, Cut, Copy, Paste.
+public enum HoverPopAction
+{
+    OpenLink,
+    Search,
+    Cut,
+    Copy,
+    Paste
+}
+
+public sealed record ToolbarModel(IReadOnlyList<HoverPopAction> Actions, int LinkCount);
+
+public sealed record ActionResult(
     bool Succeeded,
     string? FailureReason = null)
 {
-    public static CopyAttemptResult Success() => new(true, null);
-    public static CopyAttemptResult Failure(string reason) => new(false, reason);
+    public static ActionResult Success() => new(true, null);
+    public static ActionResult Failure(string reason) => new(false, reason);
 }
