@@ -81,7 +81,10 @@ public enum HoverPopAction
     Paste
 }
 
-public sealed record ToolbarModel(IReadOnlyList<HoverPopAction> Actions, int LinkCount);
+public sealed record ToolbarModel(IReadOnlyList<HoverPopAction> Actions, int LinkCount)
+{
+    public Preferences Settings { get; init; } = new();
+}
 
 public sealed record ActionResult(
     bool Succeeded,

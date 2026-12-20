@@ -18,7 +18,7 @@
         <Style x:Key="ToolbarButtonStyle" TargetType="Button">
             <Setter Property="Focusable" Value="False" />
             <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="Padding" Value="10,5" />
             <Setter Property="MinWidth" Value="32" />
@@ -39,10 +39,10 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#1FFFFFFF" />
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource HoverBrush}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#3AFFFFFF" />
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource PressBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -66,7 +66,7 @@
                                   ShadowDepth="3"
                                   Direction="270" />
             </Border.Effect>
-            <StackPanel Orientation="Horizontal">
+            <StackPanel x:Name="ButtonsPanel" Orientation="Horizontal">
                 <Button x:Name="OpenLinkButton"
                         Tag="OpenLink"
                         Style="{StaticResource ToolbarButtonStyle}"
@@ -74,7 +74,7 @@
                         ToolTip="Open link"
                         AutomationProperties.Name="Open link">
                     <Path Width="14" Height="14" Stretch="None"
-                          Stroke="{StaticResource InkBrush}" StrokeThickness="1.4"
+                          Stroke="{DynamicResource InkBrush}" StrokeThickness="1.4"
                           StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                           Data="M5.6,8.4 L8.4,5.6 M6.2,3.4 L7.6,2 A2.6,2.6 0 0 1 12,6.4 L10.6,7.8 M7.8,10.6 L6.4,12 A2.6,2.6 0 0 1 2,7.6 L3.4,6.2" />
                 </Button>
@@ -86,9 +86,9 @@
                         AutomationProperties.Name="Search Google">
                     <Canvas Width="14" Height="14">
                         <Ellipse Canvas.Left="1.5" Canvas.Top="1.5" Width="8" Height="8"
-                                 Stroke="{StaticResource InkBrush}" StrokeThickness="1.4" />
+                                 Stroke="{DynamicResource InkBrush}" StrokeThickness="1.4" />
                         <Line X1="8.5" Y1="8.5" X2="12.5" Y2="12.5"
-                              Stroke="{StaticResource InkBrush}" StrokeThickness="1.6"
+                              Stroke="{DynamicResource InkBrush}" StrokeThickness="1.6"
                               StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                     </Canvas>
                 </Button>

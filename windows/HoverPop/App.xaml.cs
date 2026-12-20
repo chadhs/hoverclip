@@ -11,9 +11,14 @@ public partial class App : System.Windows.Application
     private SelectionGestureTracker? _gestureTracker;
     private ToolbarPopupWindow? _popupWindow;
     private HoverPopController? _controller;
+    private KeyDismissHook? _keyDismissHook;
     private LowLevelMouseHook? _mouseHook;
     private ForegroundWindowHook? _foregroundHook;
     private TrayIconHost? _trayIconHost;
+    private readonly string _settingsPath = System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HoverPop", "settings.json");
+    private readonly UiaSelectionReader _reader = new();
+    private SettingsWindow? _settingsWindow;
     private bool _cleanedUp;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -46,19 +51,32 @@ public partial class App : System.Windows.Application
         _popupWindow = new ToolbarPopupWindow();
         _popupWindow.ActionRequested += OnActionRequested;
 
-        var reader = new UiaSelectionReader();
+        try
+        {
+            _reader.Settings = PreferenceStore.Load(_settingsPath);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            System.Windows.MessageBox.Show(
+                $"HoverPop could not load your exclusions and settings. Repair or rename {_settingsPath} and restart.",
+                "HoverPop", MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown(1);
+            return;
+        }
         var clipboardWriter = new StaClipboardWriter(
             Dispatcher,
             _popupWindow.GetClipboardOwnerHandle,
             NativeMethods.GetForegroundWindow);
         _controller = new HoverPopController(
-            reader,
+            _reader,
             clipboardWriter,
             _popupWindow,
             NativeMethods.GetForegroundWindow,
             shortcutSender: new KeyboardShortcutSender(NativeMethods.GetForegroundWindow),
-            urlLauncher: new ShellUrlLauncher(Dispatcher));
+            urlLauncher: new ShellUrlLauncher(Dispatcher)) { Settings = _reader.Settings };
 
+        _keyDismissHook = new KeyDismissHook(() => _ = Dispatcher.BeginInvoke(() => _controller?.Dismiss()));
+        _popupWindow.Dismissed += _keyDismissHook.Dispose;
         _mouseHook = new LowLevelMouseHook(
             Dispatcher,
             OnMouseHookEvent,
@@ -79,7 +97,8 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        _trayIconHost = new TrayIconHost(() => _ = Dispatcher.BeginInvoke(RequestQuit));
+        _trayIconHost = new TrayIconHost(() => _ = Dispatcher.BeginInvoke(ShowSettings),
+            () => _ = Dispatcher.BeginInvoke(RequestQuit));
 
         SessionEnding += (_, _) => Cleanup();
     }
@@ -126,7 +145,8 @@ public partial class App : System.Windows.Application
                 mouseEvent.Point,
                 mouseEvent.TimestampMs,
                 activeBounds,
-                mouseEvent.SourceWindow),
+                mouseEvent.SourceWindow,
+                mouseEvent.ShiftDown),
             MouseHookEventKind.Up => _gestureTracker.OnMouseUp(
                 mouseEvent.Button,
                 mouseEvent.Point,
@@ -143,7 +163,11 @@ public partial class App : System.Windows.Application
                 _controller.Dismiss();
                 break;
             case GestureAction.TriggerSelectionRead:
-                _ = _controller.TriggerSelectionReadAsync(decision.AnchorPoint, decision.SourceWindowHandle);
+                Task read = _controller.TriggerSelectionReadAsync(decision.AnchorPoint, decision.SourceWindowHandle);
+                if (!read.IsCompleted || _controller.ActiveSnapshot is not null)
+                {
+                    _keyDismissHook?.Start();
+                }
                 break;
         }
     }
@@ -156,6 +180,31 @@ public partial class App : System.Windows.Application
         }
 
         _ = _controller.ExecuteActionAsync(action);
+    }
+
+    private void ShowSettings()
+    {
+        if (_controller is null) return;
+        _controller.Dismiss();
+        if (_settingsWindow is null)
+        {
+            _settingsWindow = new SettingsWindow(_reader.Settings, ApplySettings);
+            _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+            _settingsWindow.Show();
+        }
+        if (_settingsWindow.WindowState == WindowState.Minimized)
+        {
+            _settingsWindow.WindowState = WindowState.Normal;
+        }
+        _settingsWindow.Activate();
+    }
+
+    private void ApplySettings(Preferences settings)
+    {
+        if (_controller is null) return;
+        _controller.Dismiss();
+        _reader.Settings = _controller.Settings = settings;
+        PreferenceStore.Save(_settingsPath, settings);
     }
 
     private void RequestQuit()
@@ -179,6 +228,7 @@ public partial class App : System.Windows.Application
 
         _cleanedUp = true;
 
+        _keyDismissHook?.Dispose();
         _mouseHook?.Dispose();
         _mouseHook = null;
 

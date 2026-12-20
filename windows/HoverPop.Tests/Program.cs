@@ -1022,6 +1022,99 @@ await RunAsync("Controller: does not retry password, own-window, or multi-range 
     AssertEqual(1 + HoverPopController.DefaultReadRetryDelays.Count, allFailReads, "Retries are bounded");
 });
 
+Run("Shift-click extends a selection only within the same window", () =>
+{
+    var tracker = new SelectionGestureTracker();
+    tracker.OnMouseDown(MouseButton.Left, default, 0, null, 10, shiftDown: true);
+    AssertEqual(GestureAction.TriggerSelectionRead, tracker.OnMouseUp(MouseButton.Left, default, 1, null, 10).Action);
+    tracker.OnMouseDown(MouseButton.Left, default, 2, null, 10, shiftDown: true);
+    AssertEqual(GestureAction.None, tracker.OnMouseUp(MouseButton.Left, default, 3, null, 11).Action);
+    tracker.OnMouseDown(MouseButton.Left, default, 4, null, 10);
+    AssertEqual(GestureAction.None, tracker.OnMouseUp(MouseButton.Left, default, 5, null, 10).Action);
+});
+
+Run("Settings survive restart and preserve exclusions and incomplete orders", () =>
+{
+    string directory = Directory.CreateTempSubdirectory().FullName;
+    string path = Path.Combine(directory, "settings.json");
+    try
+    {
+        var defaults = PreferenceStore.Load(path);
+        AssertEqual(ToolbarAppearance.Dark, defaults.Appearance);
+        AssertEqual(SearchEngine.Google, defaults.Engine);
+        PreferenceStore.Save(path, defaults);
+        PreferenceStore.Save(path, defaults with
+        {
+            Engine = SearchEngine.Custom, CustomUrl = "https://example.org/***",
+            Appearance = ToolbarAppearance.Light, Disabled = [HoverPopAction.Paste],
+            Order = [HoverPopAction.Copy, HoverPopAction.Copy], ExcludedApps = ["Editor.exe"]
+        });
+        var saved = PreferenceStore.Load(path);
+        AssertEqual("Copy,OpenLink,Search,Cut,Paste", string.Join(",", saved.Order));
+        AssertEqual("https://example.org/***", saved.SearchTemplate);
+        AssertEqual(ToolbarAppearance.Light, saved.Appearance);
+        AssertEqual(HoverPopAction.Paste, saved.Disabled.Single());
+        Assert(!saved.Allows("EDITOR.EXE") && !saved.Allows(null) && saved.Allows("Other.exe"), "Exclude by name");
+        Assert(!(saved with { Disabled = saved.Order }).Allows("Other.exe"), "Skip reads with every action off");
+        File.WriteAllText(path, "{");
+        try
+        {
+            PreferenceStore.Load(path);
+            throw new InvalidOperationException("Unreadable settings must not silently clear exclusions");
+        }
+        catch (System.Text.Json.JsonException) { }
+    }
+    finally
+    {
+        Directory.Delete(directory, recursive: true);
+    }
+});
+
+Run("Custom search requires exactly one HTTPS path or query placeholder", () =>
+{
+    foreach (string url in new[] { "", "http://example.com/***", "https://***.example.com/",
+        "https://example.com/#***", "https://example.com/", "https://user@example.com/***",
+        "https://example.com/****", "https://example.com/***?q=***", "https://example.com:***/" })
+    {
+        AssertEqual(null, WebActions.Search("test", url), url);
+    }
+    AssertEqual("https://example.com/a%2Fb?q=1", WebActions.Search("a/b", "https://example.com/***?q=1"));
+    foreach (SearchEngine engine in Enum.GetValues<SearchEngine>().Where(e => e != SearchEngine.Custom))
+    {
+        Assert(WebActions.ValidTemplate(new Preferences { Engine = engine }.SearchTemplate), engine.ToString());
+    }
+});
+
+await RunAsync("Configured action order, visibility and provider govern dispatch", async () =>
+{
+    var reader = new FakeSelectionReader
+    {
+        ReadHandler = (pt, _) => Task.FromResult(SelectionReadResult.Success(
+            new SelectionSnapshot(100, 500, [7], "a & b", "range", pt) { IsTerminal = true }))
+    };
+    var launcher = new FakeUrlLauncher();
+    var popup = new FakePopupView();
+    using var controller = new HoverPopController(reader, new FakeClipboardWriter(), popup, () => 100,
+        new ImmediateDelayScheduler(), urlLauncher: launcher);
+    controller.Settings = new Preferences
+    {
+        Engine = SearchEngine.DuckDuckGo,
+        Order = [HoverPopAction.Copy, HoverPopAction.Search, HoverPopAction.Cut, HoverPopAction.Paste],
+        Disabled = [HoverPopAction.Paste]
+    };
+    await controller.TriggerSelectionReadAsync(default);
+    AssertEqual("Copy,Search", string.Join(",", popup.LastToolbar!.Actions));
+    Assert(!(await controller.ExecuteActionAsync(HoverPopAction.Paste)).Succeeded, "Paste disabled");
+    Assert((await controller.ExecuteActionAsync(HoverPopAction.Search)).Succeeded, "Search works");
+    AssertEqual("https://duckduckgo.com/?q=a%20%26%20b", launcher.Opened.Single().Single());
+    controller.Settings = controller.Settings with
+    {
+        Engine = SearchEngine.Custom, Disabled = [HoverPopAction.Copy, HoverPopAction.Paste]
+    };
+    await controller.TriggerSelectionReadAsync(default);
+    Assert(!popup.IsVisible, "Invalid custom engine leaves no applicable actions");
+});
+
 await RunAsync("Controller: toolbar shows link, search, and editing actions and dispatches each after revalidation", async () =>
 {
     var reader = new FakeSelectionReader

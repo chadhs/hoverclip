@@ -56,7 +56,7 @@ internal static class NativeMethods
     public const int SM_CXDRAG = 68;
     public const int SM_CYDRAG = 69;
 
-    public delegate nint LowLevelMouseProc(int nCode, nint wParam, nint lParam);
+    public delegate nint LowLevelInputProc(int nCode, nint wParam, nint lParam);
 
     public delegate void WinEventDelegate(
         nint hWinEventHook,
@@ -141,7 +141,7 @@ internal static class NativeMethods
     }
 
     [DllImport("user32.dll", SetLastError = true)]
-    public static extern nint SetWindowsHookExW(int idHook, LowLevelMouseProc lpfn, nint hMod, uint dwThreadId);
+    public static extern nint SetWindowsHookExW(int idHook, LowLevelInputProc lpfn, nint hMod, uint dwThreadId);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

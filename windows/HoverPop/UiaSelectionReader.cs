@@ -6,6 +6,27 @@ namespace HoverPop;
 
 internal sealed class UiaSelectionReader : ISelectionReader
 {
+    public volatile Preferences Settings = new();
+
+    private bool AllowsProcess(uint pid)
+    {
+        Preferences settings = Settings;
+        if (settings.ExcludedApps.Length == 0)
+        {
+            return settings.Allows(null);
+        }
+
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById((int)pid);
+            return settings.Allows(process.ProcessName + ".exe");
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
+    }
+
     private readonly int _ownProcessId = Environment.ProcessId;
 
     public Task<SelectionReadResult> ReadSelectionAsync(
@@ -76,7 +97,7 @@ internal sealed class UiaSelectionReader : ISelectionReader
         }
 
         _ = NativeMethods.GetWindowThreadProcessId(foregroundHwnd, out uint foregroundPid);
-        if (foregroundPid == 0)
+        if (foregroundPid == 0 || !AllowsProcess(foregroundPid))
         {
             return SelectionReadResult.Failed(SelectionReadStatus.Unavailable);
         }
@@ -400,7 +421,8 @@ internal sealed class UiaSelectionReader : ISelectionReader
         nint foregroundHwnd = NativeMethods.GetForegroundWindow();
         _ = NativeMethods.GetWindowThreadProcessId(foregroundHwnd, out uint foregroundPid);
 
-        if (foregroundHwnd == 0 || foregroundHwnd != snapshot.SourceWindowHandle || (int)foregroundPid != snapshot.SourceProcessId)
+        if (foregroundHwnd == 0 || foregroundHwnd != snapshot.SourceWindowHandle || (int)foregroundPid != snapshot.SourceProcessId ||
+            !AllowsProcess(foregroundPid))
         {
             return RevalidationResult.Invalid("Source window is no longer focused.");
         }

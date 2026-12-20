@@ -26,6 +26,7 @@ public sealed class SelectionGestureTracker
     private readonly int _doubleClickTimeMs;
     private readonly int _doubleClickDistancePx;
 
+    private bool _shiftDown;
     private bool _leftButtonDown;
     private bool _pressedInsidePopup;
     private ScreenPoint _leftDownPoint;
@@ -51,7 +52,8 @@ public sealed class SelectionGestureTracker
         ScreenPoint point,
         long timestampMs,
         ScreenRect? activePopupBounds,
-        nint sourceWindowHandle)
+        nint sourceWindowHandle,
+        bool shiftDown = false)
     {
         bool insidePopup = activePopupBounds.HasValue && activePopupBounds.Value.Contains(point);
 
@@ -67,6 +69,7 @@ public sealed class SelectionGestureTracker
                 : new GestureDecision(GestureAction.Dismiss);
         }
 
+        _shiftDown = shiftDown;
         _leftButtonDown = true;
         _pressedInsidePopup = insidePopup;
         _leftDownPoint = point;
@@ -134,9 +137,9 @@ public sealed class SelectionGestureTracker
 
         int dx = Math.Abs(point.X - downPoint.X);
         int dy = Math.Abs(point.Y - downPoint.Y);
-        if (dx >= _dragThresholdPx || dy >= _dragThresholdPx)
+        if (_shiftDown || dx >= _dragThresholdPx || dy >= _dragThresholdPx)
         {
-            // Drag selection completed.
+            // Drag or Shift-click selection completed.
             _hasPreviousClick = false;
             _previousClickWindowHandle = 0;
             return new GestureDecision(GestureAction.TriggerSelectionRead, point, sourceWindowHandle);
