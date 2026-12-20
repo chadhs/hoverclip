@@ -31,6 +31,7 @@ public enum SelectionReadStatus
     PasswordField,
     Unsupported,
     OwnWindow,
+    Excluded,
     Unavailable
 }
 

@@ -453,6 +453,13 @@ internal static class Program
         AutomationElement outsideButton = FindByAutomationIdWithRetry(root, "OutsideButton");
         int[] documentRuntimeId = documentElement.GetRuntimeId();
 
+        var excluded = UiaSelectionReader.Probe(embeddedButton, null, simulatedOwnPid,
+            CancellationToken.None, pid => pid != Environment.ProcessId);
+        if (excluded.Status != SelectionReadStatus.Excluded || excluded.Text != null)
+        {
+            throw new InvalidOperationException("An excluded provider must be skipped even inside an allowed host.");
+        }
+
         // 5. Focus on a child without TextPattern: the reader walks up to the document.
         UiaSelectionReader.SelectionProbe fromChild = UiaSelectionReader.Probe(
             embeddedButton, null, simulatedOwnPid, CancellationToken.None);

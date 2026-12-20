@@ -18,7 +18,7 @@ Right-click the HoverPop tray icon and choose **Settings…**. Changes apply imm
 - **Toolbar appearance** offers Dark (default), Light, and Automatic. Automatic checks the Windows app theme each time the toolbar appears.
 - **Search engine** offers Google (default), DuckDuckGo, Bing, Brave, Kagi, and Custom. Use one `***` in an HTTPS path or query, such as `https://example.com/search?q=***`. Search stays hidden until the template is valid.
 - **Actions** lets you hide buttons and reorder them with the arrows. The top action appears on the left. If none apply, the toolbar stays hidden.
-- **Excluded apps** skips selection reads for matching executable names regardless of folder or capitalization. Choose **Add applications…** and select one or more `.exe` files. Select an entry and choose **Remove** to undo it. Apps that share a host executable are excluded together.
+- **Excluded apps** skips selection reads for matching executable names regardless of folder or capitalization. Choose **Add applications…** and select one or more `.exe` files. Select an entry and choose **Remove** to undo it. HoverPop checks both the foreground app and the focused control. Apps that share an excluded host executable are skipped together.
 
 Toggle **Launch at Login** in the tray menu to register the current executable for your Windows account. If you move the portable folder, toggle it off and back on from the new location. Windows Startup Apps can also disable automatic launch.
 
@@ -70,7 +70,7 @@ Launch `HoverPop.exe` from the published folder. A tray icon appears in the Wind
 - **Single-attempt clipboard write:** Clicking **Copy** prepares a movable `CF_UNICODETEXT` buffer before opening the clipboard with HoverPop's valid non-null hidden popup HWND, re-checks cancellation and foreground focus immediately before mutation, and performs a single Win32 `OpenClipboard` -> `EmptyClipboard` -> `SetClipboardData` -> `CloseClipboard` attempt with no retries. Ownership transfers only on `SetClipboardData` success; all resources are released on failure. If another app holds the clipboard lock, HoverPop fails gracefully without retrying, blocking, or reading the clipboard.
 - **Revalidation before every action:** Clicking any button re-checks the foreground window, the identity of the element holding the selection, password status, selected text, selection range (when the app supports range comparison), and that keyboard focus hasn't moved away from the selection. It verifies the foreground window again immediately before acting.
 - **Privacy:** HoverPop never saves selections in settings. The temporary keyboard hook dismisses a pending or visible toolbar on key-down without inspecting which key was pressed.
-- **Dismissal:** Typing, outside clicks (including clicks in the transparent shadow margin outside the toolbar), mouse wheel scrolling, window focus loss, or 5 seconds of inactivity dismiss the toolbar and cancel any in-flight reads, revalidations, or actions that haven't started. Once you confirm opening more than five links, they open even though the confirmation took the focus.
+- **Dismissal:** Outside clicks (including clicks in the transparent shadow margin outside the toolbar), mouse wheel scrolling, window focus loss, or 5 seconds of inactivity dismiss the toolbar and cancel any in-flight reads, revalidations, or actions that haven't started. Once you confirm opening more than five links, they open even though the confirmation took the focus.
 
 ## Limitations
 

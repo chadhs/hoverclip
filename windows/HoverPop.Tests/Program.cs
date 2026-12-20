@@ -1033,6 +1033,12 @@ Run("Shift-click extends a selection only within the same window", () =>
     AssertEqual(GestureAction.None, tracker.OnMouseUp(MouseButton.Left, default, 5, null, 10).Action);
 });
 
+Run("Exclusions do not schedule retries", () =>
+{
+    Assert(!SelectionValidation.IsRetryable(SelectionReadStatus.Excluded),
+        "Deliberately skipped selections need a non-retryable exclusion result");
+});
+
 Run("Settings survive restart and preserve exclusions and incomplete orders", () =>
 {
     string directory = Directory.CreateTempSubdirectory().FullName;

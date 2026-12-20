@@ -8,7 +8,7 @@ internal sealed class UiaSelectionReader : ISelectionReader
 {
     public volatile Preferences Settings = new();
 
-    private bool AllowsProcess(uint pid)
+    private bool AllowsProcess(int pid)
     {
         Preferences settings = Settings;
         if (settings.ExcludedApps.Length == 0)
@@ -18,7 +18,7 @@ internal sealed class UiaSelectionReader : ISelectionReader
 
         try
         {
-            using var process = System.Diagnostics.Process.GetProcessById((int)pid);
+            using var process = System.Diagnostics.Process.GetProcessById(pid);
             return settings.Allows(process.ProcessName + ".exe");
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
@@ -97,9 +97,14 @@ internal sealed class UiaSelectionReader : ISelectionReader
         }
 
         _ = NativeMethods.GetWindowThreadProcessId(foregroundHwnd, out uint foregroundPid);
-        if (foregroundPid == 0 || !AllowsProcess(foregroundPid))
+        if (foregroundPid == 0)
         {
             return SelectionReadResult.Failed(SelectionReadStatus.Unavailable);
+        }
+
+        if (!AllowsProcess((int)foregroundPid))
+        {
+            return SelectionReadResult.Failed(SelectionReadStatus.Excluded);
         }
 
         if ((int)foregroundPid == _ownProcessId)
@@ -133,7 +138,8 @@ internal sealed class UiaSelectionReader : ISelectionReader
                 (int)foregroundPid,
                 _ownProcessId,
                 anchorPoint,
-                cancellationToken);
+                cancellationToken,
+                AllowsProcess);
 
             if (!result.IsValid)
             {
@@ -176,9 +182,10 @@ internal sealed class UiaSelectionReader : ISelectionReader
         int sourceProcessId,
         int ownProcessId,
         ScreenPoint anchorPoint,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<int, bool>? allowsProcess = null)
     {
-        SelectionProbe probe = Probe(focused, pointElement, ownProcessId, cancellationToken);
+        SelectionProbe probe = Probe(focused, pointElement, ownProcessId, cancellationToken, allowsProcess);
         if (probe.Status != SelectionReadStatus.Valid)
         {
             return SelectionReadResult.Failed(probe.Status);
@@ -222,12 +229,19 @@ internal sealed class UiaSelectionReader : ISelectionReader
         AutomationElement focused,
         AutomationElement? pointElement,
         int ownProcessId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<int, bool>? allowsProcess = null)
     {
         int focusedPid = focused.Current.ProcessId;
         if (focusedPid == ownProcessId)
         {
             return new SelectionProbe(SelectionReadStatus.OwnWindow);
+        }
+
+        // Hosted controls may belong to a different executable than the foreground window.
+        if (allowsProcess?.Invoke(focusedPid) == false)
+        {
+            return new SelectionProbe(SelectionReadStatus.Excluded);
         }
 
         bool? focusedIsPassword = GetEffectivePasswordState(focused);
@@ -422,7 +436,7 @@ internal sealed class UiaSelectionReader : ISelectionReader
         _ = NativeMethods.GetWindowThreadProcessId(foregroundHwnd, out uint foregroundPid);
 
         if (foregroundHwnd == 0 || foregroundHwnd != snapshot.SourceWindowHandle || (int)foregroundPid != snapshot.SourceProcessId ||
-            !AllowsProcess(foregroundPid))
+            !AllowsProcess((int)foregroundPid))
         {
             return RevalidationResult.Invalid("Source window is no longer focused.");
         }
@@ -450,7 +464,13 @@ internal sealed class UiaSelectionReader : ISelectionReader
                 focused,
                 TryGetElementFromPoint(snapshot.AnchorPoint, foregroundHwnd),
                 _ownProcessId,
-                cancellationToken);
+                cancellationToken,
+                AllowsProcess);
+
+            if (probe.Status == SelectionReadStatus.Excluded)
+            {
+                return RevalidationResult.Invalid("The focused app is excluded.");
+            }
 
             if (probe.Status == SelectionReadStatus.Valid && !probe.KeyboardTarget && !snapshot.SelectionOutsideFocus)
             {
