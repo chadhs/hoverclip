@@ -2,9 +2,11 @@
 
 # HoverPop
 
-Select text on your Mac to open a small toolbar with up to five actions.
+Select text on your Mac to open links, search the web, cut, copy, or paste. [Customize the toolbar](#settings) to choose which actions appear, arrange them, and exclude apps.
 
-<img src="docs/hoverpop.png" width="211" alt="Open link, Search Google, Cut, Copy, Paste">
+| Dark · Default order | Light · Copy moved before Cut |
+| --- | --- |
+| <img src="docs/hoverpop.png" width="211" alt="Dark toolbar with Open link, Search, Cut, Copy, and Paste"> | <img src="docs/hoverpop-light.png" width="211" alt="Light toolbar with Open link, Search, Copy, Cut, and Paste"> |
 
 ## Install HoverPop
 
@@ -52,7 +54,7 @@ In TextEdit, type `Meet me at example.com`. Drag across the whole sentence and r
 
 Drag to select, double-click a word, or Shift-click to extend a selection. Keyboard-only selections don’t trigger the toolbar. Click elsewhere, type, scroll, or wait five seconds to dismiss it.
 
-- **Open link** appears when the selection contains a web address. It opens each distinct HTTP or HTTPS address in your default browser, in selection order. Separate addresses with spaces or newlines. Hover over the button to see the link count. HoverPop asks before opening more than five links. Bare domains like `example.com` open over HTTPS.
+- **Open link** appears when the selection contains a web address. It opens each distinct HTTP or HTTPS address in your default browser, in selection order. Separate addresses with spaces or newlines. When you select multiple links, hover over the button to see how many will open. HoverPop asks before opening more than five links. Bare domains like `example.com` open over HTTPS.
 - **Search** sends the selected text to your chosen search engine in your default browser. Google is the default.
 - **Cut**, **Copy**, and **Paste** use the original app’s Command shortcuts. Paste replaces selected text in an editable field. Read-only views may ignore Cut and Paste.
 
@@ -60,12 +62,14 @@ Click the menu bar icon to toggle **Launch at Login** or choose **Quit HoverPop*
 
 ## Settings
 
-Choose **Settings…** from the HoverPop menu bar icon. Changes apply immediately and are saved on this Mac.
+Click the HoverPop icon in the menu bar and choose **Settings…**. Changes apply immediately and are saved on this Mac.
+
+<img src="docs/settings.png" width="480" alt="HoverPop Settings with appearance and search controls, action checkboxes and reorder arrows, and the Add Applications button">
 
 - **Appearance** sets the toolbar to Dark (the default), Light or Automatic. Automatic follows macOS.
 - **Search engine** offers Google, DuckDuckGo, Bing, Brave, Kagi and Custom. For Custom, enter an HTTPS URL such as `https://example.com/search?q=***`. Use one `***` in the path or query for the encoded selection. Search stays hidden until the template is valid.
-- **Actions** lets you turn buttons on or off. Use the arrows to move a button up or down in the list, which sets its left-to-right toolbar position. If no actions apply, the toolbar stays hidden.
-- **Excluded apps** lets you select one or more applications to skip before reading selected text. Click the minus button to remove an exclusion. Exclusions follow the app’s bundle identifier.
+- **Actions** lets you turn buttons on or off. The top action appears on the left. Starting with the default order, click the up arrow beside **Copy** once to move it before **Cut**. If no actions apply, the toolbar stays hidden.
+- Under **Excluded apps**, click **Add Applications…**, select one or more apps, then click **Exclude**. HoverPop skips those apps before reading selected text. Click the minus button to remove an exclusion.
 
 ## Updating
 
@@ -81,8 +85,9 @@ Choose **Settings…** from the HoverPop menu bar icon. Changes apply immediatel
 ## Troubleshooting
 
 - **Build fails.** Check that Terminal is in the folder containing `Makefile`. Run `swift --version`. If it’s older than 5.9, update the Command Line Tools in **System Settings → General → Software Update**.
-- **No toolbar in TextEdit.** Open **System Settings → Privacy & Security → Accessibility** and turn on HoverPop. If it’s already on after an update, select the old entry and click **−**. Click **+**, choose `/Applications/HoverPop.app`, and turn it on again.
-- **Works in TextEdit but not another app.** Some apps don’t expose selected text through Accessibility. HoverPop also skips secure text fields.
+- **No toolbar in TextEdit.** In [Settings](#settings), enable **Copy** and make sure TextEdit isn’t excluded. Try selecting text again. If the toolbar still doesn’t appear, open **System Settings → Privacy & Security → Accessibility** and turn on HoverPop. If it’s already on after an update, select the old entry and click **−**. Click **+**, choose `/Applications/HoverPop.app`, and turn it on again.
+- **Works in TextEdit but not another app.** Check **Excluded apps** in [Settings](#settings). Some apps don’t expose selected text through Accessibility. HoverPop also skips secure text fields.
+- **Search is missing.** Check that Search is enabled under **Actions**. If you chose **Custom**, switch to Google to test, then check that your HTTPS template contains exactly one `***` in its path or query.
 - **Missing menu bar icon.** Check **System Settings → Menu Bar → Allow in the Menu Bar** if available. On macOS 27, [Thaw can hide apps launched outside Applications](https://github.com/thaw-app/Thaw/issues/1374). Quit the build copy in Activity Monitor and open `/Applications/HoverPop.app`.
 
 ## Privacy
