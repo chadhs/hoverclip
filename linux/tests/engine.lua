@@ -53,14 +53,14 @@ silent(function()
   local old=x; x=2000; click(10); x=old
 end)
 silent(function() release(); key(65, 0, 1); click(2,2); timers[450](); click() end)
-click(); last("inspect")
+click(); last("inspect"); assert(events[#events]:match("|click$"))
 click(); last("inspect")
 key(77, 0, 1); last("cancel")
 assert(not events[#events]:match("77"))
-click(3); last("inspect")
+click(3); last("inspect"); assert(events[#events]:match("|drag$"))
 bindings.mouse_up(); last("cancel")
 keys.Shift_R = true; click(); last("inspect")
-assert(events[#events]:match("|1$"))
+assert(events[#events]:match("|extend$"))
 keys.Shift_R = false
 local e = __chadhs_hoverpop.current
 e.confirm(e.serial, x,y,42,30); last("armed")
@@ -96,6 +96,14 @@ click(4); last("inspect")
 current.confirm(current.serial, x,y,42,30)
 timers[5500]()
 click(4); last("inspect")
+click(4); current.confirm(current.serial,x,y,42,30)
+press(); x=x+55; release(); last("cancel")
+local omapop={namespace="omapop",layer=3,keyboard_interactivity=0,mapped=true,x=0,y=0,w=700,h=300}
+click(4); layers={omapop}
+current.confirm(current.serial,x,y,42,30); last("armed")
+bindings.mouse_down(); last("cancel")
+silent(function() click(8) end)
+layers={}
 current.stop()
 silent(function() click(20); key(88,0,1) end)
 assert(bindings.omapop)

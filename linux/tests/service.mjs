@@ -33,7 +33,7 @@ function harness() {
     c.callEngine = (method,args)=>c.calls.push([method,...args])
     c.send = (kind,serial=1)=>c.receive("hoverpop|7|"+kind+"|"+serial)
     c.start = serial=>{
-        c.receive("hoverpop|7|inspect|"+serial+"|DP-2|-2400|0|1.6|123|-2400|38|-2080|278|-2060|278|0")
+        c.receive("hoverpop|7|inspect|"+serial+"|DP-2|-2400|0|1.6|123|-2400|38|-2080|278|-2060|278|drag")
         assert.equal(c.phase,"settling")
         assert.equal(c.worker,null)
         c.inspect()
@@ -44,7 +44,7 @@ function harness() {
 const eligible = "eligible -2100 268 60 20"
 const c = harness()
 assert.match(service,/id: settle; interval: 80; onTriggered: root.inspect\(\)/)
-c.receive("hoverpop|7|inspect|1|DP-2|-2400|0|1.6|123|-2400|38|-2080|278|-2060|278|0")
+c.receive("hoverpop|7|inspect|1|DP-2|-2400|0|1.6|123|-2400|38|-2080|278|-2060|278|drag")
 c.send("cancel")
 c.inspect()
 assert.equal(c.worker,null)
@@ -153,7 +153,13 @@ missing.endAudit(0,"[1,2]")
 assert.deepEqual(missing.calls.at(-1),["repair",3,4,5,6,7,8,9,10])
 
 const extension=harness()
-extension.receive("hoverpop|7|inspect|1|DP-2|-2400|0|1.6|123|-2400|38|-2080|278|-2080|278|1")
+extension.receive("hoverpop|7|inspect|1|DP-2|-2400|0|1.6|123|-2400|38|-2080|278|-2080|278|extend")
 extension.inspect()
-assert.equal(extension.worker.command[3],"1")
-assert.equal(checking.command[3],"0")
+assert.equal(extension.worker.command[3],"extend")
+assert.equal(checking.command[3],"drag")
+
+for (const y of [221, 227, 240, 259, 273]) {
+    const g={mx:0,my:0,x:320,y}
+    const p=Placement.place(g,screen,[300,230,60,20],42,30)
+    assert.ok(p && (y < p.y || y >= p.y + 30), "Copy must not open beneath the pointer")
+}

@@ -19,6 +19,9 @@ struct Tree {
     distant: bool,
     range: Option<Range>,
     offset: i32,
+    other_offset: Option<i32>,
+    start_active: bool,
+    unsupported: bool,
     text: &'static str,
     reads: Cell<usize>,
     moved: Cell<bool>,
@@ -45,6 +48,9 @@ impl Default for Tree {
             distant: false,
             range: Some((7, 11)),
             offset: 8,
+            other_offset: None,
+            start_active: false,
+            unsupported: false,
             text: "café",
             reads: Cell::default(),
             moved: Cell::default(),
@@ -136,14 +142,36 @@ impl Accessibility for Tree {
         if self.unmapped && obj == &self.object("/doc") {
             return Some(-1);
         }
+        if self.wrapper.is_some() && obj == &self.object("/doc") {
+            return Some(8);
+        }
+        if (p.0 > 512 || p.1 > 420) && self.other_offset.is_some() {
+            return self.other_offset;
+        }
         self.mapped.set(p);
         Some(self.offset)
     }
-    fn document_range(&self, _: &Object) -> Option<(Object, Range)> {
+    fn caret(&self, _: &Object) -> Option<i32> {
+        let (start, end) = self.range?;
+        Some(if self.start_active { start } else { end })
+    }
+    fn document_range(&self, _: &Object) -> Option<DocumentRange> {
+        if self.unsupported {
+            return Some(DocumentRange::Unsupported);
+        }
+
         if self.split {
             return None;
         }
-        Some((self.object(self.leaf), self.range?))
+        Some(DocumentRange::Selected {
+            owner: self.object(if self.ancestor_range {
+                "/doc"
+            } else {
+                self.leaf
+            }),
+            range: self.range?,
+            start_active: self.start_active,
+        })
     }
     fn linked_child(&self, _: &Object, _: i32) -> Option<Object> {
         self.linked.then(|| self.object(self.leaf))
@@ -172,7 +200,7 @@ impl Accessibility for Tree {
 fn gesture() -> Gesture {
     Gesture {
         pid: 123,
-        extending: false,
+        kind: GestureKind::MultiClick,
         origin: (-2400, 38),
         point: (-2080, 278),
         release: (-2080, 278),
@@ -396,11 +424,14 @@ fn distant_short_range_rejected_before_text() {
 fn reject_paragraph_fragments_but_allow_a_shared_document_range() {
     let mut g = gesture();
     g.release.1 += 30;
+    g.kind = GestureKind::Drag;
     let split = Tree::default();
     assert!(g.inspect(&split, None).is_none());
     assert_eq!(split.reads.get(), 0);
     let doc = Tree {
         ancestor_range: true,
+        offset: 7,
+        other_offset: Some(11),
         ..Tree::default()
     };
     assert!(g.inspect(&doc, None).is_some());
@@ -437,9 +468,11 @@ fn unrelated_panel_cannot_supply_the_other_endpoint() {
 fn allow_a_nearby_margin_in_the_same_container_in_either_direction() {
     let mut g = gesture();
     g.point.0 -= 30;
+    g.kind = GestureKind::Drag;
     let tree = Tree {
         container: "panel",
         role: "text",
+        offset: 10,
         ..Tree::default()
     };
     assert!(g.inspect(&tree, None).is_some());
@@ -451,6 +484,7 @@ fn allow_a_nearby_margin_in_the_same_container_in_either_direction() {
 fn browser_single_placeholder_can_resolve_to_a_selected_child() {
     let tree = Tree {
         wrapper: Some("\u{fffc}"),
+        linked: true,
         ..Tree::default()
     };
     let g = gesture();
@@ -469,8 +503,10 @@ fn browser_single_placeholder_can_resolve_to_a_selected_child() {
 fn nearby_document_margin_can_use_the_selected_child() {
     let mut g = gesture();
     g.point.0 -= 30;
+    g.kind = GestureKind::Drag;
     for no_container_text in [false, true] {
         let tree = Tree {
+            offset: 10,
             no_container_text,
             ..Tree::default()
         };
@@ -481,9 +517,10 @@ fn nearby_document_margin_can_use_the_selected_child() {
 #[test]
 fn extension_and_margin_require_complete_document_selection() {
     let mut g = gesture();
-    g.extending = true;
+    g.kind = GestureKind::Extend;
     let complete = Tree {
         role: "paragraph",
+        offset: 10,
         ..Tree::default()
     };
     let (selection, _) = g.inspect(&complete, None).unwrap();
@@ -494,8 +531,9 @@ fn extension_and_margin_require_complete_document_selection() {
     };
     assert!(g.inspect(&split, None).is_none());
     assert!(copy(&g, &split, &selection, || true).is_none());
-    g.extending = false;
+    g.kind = GestureKind::Drag;
     g.point.0 -= 30;
+    g.kind = GestureKind::Drag;
     assert!(g.inspect(&split, None).is_none());
     assert_eq!(split.reads.get(), 0);
 }
@@ -511,5 +549,149 @@ fn unmapped_placeholder_needs_a_matching_hyperlink() {
         };
         assert_eq!(gesture().inspect(&tree, None).is_some(), linked);
         assert_eq!(tree.reads.get(), usize::from(linked));
+    }
+}
+
+#[test]
+fn document_split_rejects_multiclick_and_revalidation() {
+    let g = gesture();
+    let (selection, _) = g.inspect(&Tree::default(), None).unwrap();
+    let split = Tree {
+        split: true,
+        ..Tree::default()
+    };
+    assert!(g.inspect(&split, None).is_none());
+    assert!(copy(&g, &split, &selection, || true).is_none());
+    assert_eq!(split.reads.get(), 0);
+}
+
+#[test]
+fn mapped_wrapper_also_requires_a_verified_link_target() {
+    let tree = Tree {
+        wrapper: Some("\u{fffc}"),
+        linked: false,
+        ..Tree::default()
+    };
+    assert!(gesture().inspect(&tree, None).is_none());
+    assert_eq!(tree.reads.get(), 0);
+}
+
+#[test]
+fn shift_click_in_the_interior_cannot_reuse_an_old_selection() {
+    let mut g = gesture();
+    g.kind = GestureKind::Extend;
+    let tree = Tree {
+        offset: 9,
+        ..Tree::default()
+    };
+    assert!(g.inspect(&tree, None).is_none());
+    assert_eq!(tree.reads.get(), 0);
+}
+
+#[test]
+fn drag_must_reach_both_carets_in_either_direction() {
+    let mut g = gesture();
+    g.release.0 += 5;
+    g.kind = GestureKind::Drag;
+    for (a, b, valid) in [
+        (6, 10, true),
+        (7, 11, true),
+        (7, 8, false),
+        (8, 9, false),
+        (8, 11, false),
+    ] {
+        for (offset, second) in [(a, b), (b, a)] {
+            let tree = Tree {
+                offset,
+                other_offset: Some(second),
+                ..Tree::default()
+            };
+            assert_eq!(g.inspect(&tree, None).is_some(), valid);
+            assert_eq!(tree.reads.get(), usize::from(valid));
+        }
+    }
+}
+
+#[test]
+fn extension_follows_moving_end_in_document_or_standalone_entry() {
+    let mut g = gesture();
+    g.kind = GestureKind::Extend;
+    for container in ["document web", "panel"] {
+        for start_active in [true, false] {
+            for offset in [6, 7, 8, 9, 10, 11] {
+                let tree = Tree {
+                    role: "entry",
+                    container,
+                    start_active,
+                    offset,
+                    ..Tree::default()
+                };
+                let valid = if start_active {
+                    offset <= 7
+                } else {
+                    offset >= 10
+                };
+                assert_eq!(g.inspect(&tree, None).is_some(), valid);
+                assert_eq!(tree.reads.get(), usize::from(valid));
+            }
+        }
+    }
+}
+
+#[test]
+fn require_link_target_even_when_offsets_match_on_reread() {
+    let g = gesture();
+    let tree = Tree {
+        wrapper: Some("\u{fffc}"),
+        linked: true,
+        ..Tree::default()
+    };
+    let (original, _) = g.inspect(&tree, None).unwrap();
+    let changed = Tree {
+        wrapper: Some("\u{fffc}"),
+        linked: false,
+        ..Tree::default()
+    };
+    assert!(copy(&g, &changed, &original, || true).is_none());
+    assert_eq!(changed.reads.get(), 0);
+}
+
+#[test]
+fn unsupported_document_api_only_allows_verified_two_ended_drag() {
+    let tree = Tree {
+        unsupported: true,
+        offset: 7,
+        other_offset: Some(10),
+        ..Tree::default()
+    };
+    let mut g = gesture();
+    assert!(g.inspect(&tree, None).is_none());
+    g.kind = GestureKind::Extend;
+    assert!(g.inspect(&tree, None).is_none());
+    g.kind = GestureKind::Drag;
+    g.release.0 += 10;
+    assert!(g.inspect(&tree, None).is_some());
+}
+
+#[test]
+fn margin_can_land_on_a_wrapper_or_the_range_owner() {
+    for ancestor_range in [false, true] {
+        for start_active in [true, false] {
+            let mut g = gesture();
+            g.kind = GestureKind::Drag;
+            g.point.0 -= 30;
+            if start_active {
+                std::mem::swap(&mut g.point, &mut g.release)
+            }
+            let tree = Tree {
+                ancestor_range,
+                start_active,
+                offset: 10,
+                linked: true,
+                wrapper: (!ancestor_range).then_some("\u{fffc}"),
+                ..Tree::default()
+            };
+            assert!(g.inspect(&tree, None).is_some());
+        }
     }
 }

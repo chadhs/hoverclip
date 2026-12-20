@@ -21,6 +21,10 @@ class Fixture(dbus.service.Object):
     reads = 0
     document = False
     split = False
+    offset = 6
+    wrapper = False
+    linked = False
+    link_queries = 0
     multiple = False
     selections = 1
     state = (1 << 25) | 2
@@ -48,6 +52,19 @@ class Fixture(dbus.service.Object):
         anchor = "/sibling" if Fixture.split else "/entry"
         return [((name, anchor), 5, (name, "/entry"), 11, False)]
 
+    @dbus.service.method("org.a11y.atspi.Hypertext", in_signature="i", out_signature="i")
+    def GetLinkIndex(self, index):
+        Fixture.link_queries += 1
+        return 0
+
+    @dbus.service.method("org.a11y.atspi.Hypertext", in_signature="i", out_signature="(so)")
+    def GetLink(self, index):
+        return name, "/doc"
+
+    @dbus.service.method("org.a11y.atspi.Hyperlink", in_signature="i", out_signature="(so)")
+    def GetObject(self, index):
+        return name, "/entry" if Fixture.linked else "/sibling"
+
     @dbus.service.method(A, out_signature="au")
     def GetState(self):
         return [Fixture.state, 0]
@@ -68,7 +85,7 @@ class Fixture(dbus.service.Object):
 
     @dbus.service.method(C, in_signature="iiu", out_signature="(so)")
     def GetAccessibleAtPoint(self, x, y, coords):
-        assert (x, y, coords) == (512, 384, 1)
+        assert x in (512, 520) and (y, coords) == (384, 1)
         return name, "/entry"
 
     @dbus.service.method(C, in_signature="u", out_signature="(iiii)")
@@ -78,20 +95,24 @@ class Fixture(dbus.service.Object):
     @dbus.service.method(T, out_signature="i", path_keyword="path")
     def GetNSelections(self, path):
         if path == "/doc":
-            return 0
+            return int(Fixture.wrapper)
         return Fixture.selections
 
-    @dbus.service.method(T, in_signature="i", out_signature="ii")
-    def GetSelection(self, index):
+    @dbus.service.method(T, in_signature="i", out_signature="ii", path_keyword="path")
+    def GetSelection(self, index, path):
+        if path == "/doc":
+            return 7, 8
         return 5, 11
 
     @dbus.service.method(T, in_signature="iiu", out_signature="i")
     def GetOffsetAtPoint(self, x, y, coords):
-        assert (x, y, coords) == (320, 240, 1)
-        return 6
+        assert x in (320, 325) and (y, coords) == (240, 1)
+        return Fixture.offset + int(x == 325)
 
-    @dbus.service.method(T, in_signature="ii", out_signature="s")
-    def GetText(self, start, end):
+    @dbus.service.method(T, in_signature="ii", out_signature="s", path_keyword="path")
+    def GetText(self, start, end, path):
+        if path == "/doc":
+            return "\ufffc"
         assert (start, end) == (5, 11)
         Fixture.reads += 1
         return "sample"
@@ -114,7 +135,7 @@ with subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--print-address"
         objects = [Fixture(bus, p) for p in ("/org/a11y/bus", ROOT, "/app", "/window", "/other", "/entry", "/doc")]
         loop = GLib.MainLoop()
         threading.Thread(target=loop.run, daemon=True).start()
-        command = ["helper/target/release/hoverpop-helper", str(os.getpid()), "1.6", "0",
+        command = ["helper/target/release/hoverpop-helper", str(os.getpid()), "1.6", "click",
                    "-2400", "38", "-2080", "278", "-2080", "278"]
         env = {"DBUS_SESSION_BUS_ADDRESS": address}
         with subprocess.Popen(command, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -140,13 +161,32 @@ with subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--print-address"
         result = subprocess.run(wrong_pid, env=env, input="", capture_output=True, text=True, timeout=2)
         assert result.returncode == 1 and result.stdout == "dismiss\n" and Fixture.reads == 1
         extension = command.copy()
-        extension[3] = "1"
+        extension[3] = "extend"
         Fixture.document = True
         Fixture.role = "paragraph"
         Fixture.split = True
         result = subprocess.run(extension, env=env, input="", capture_output=True, text=True, timeout=2)
         assert result.stdout == "dismiss\n" and Fixture.reads == 1
+        result = subprocess.run(command, env=env, input="", capture_output=True, text=True, timeout=2)
+        assert result.stdout == "dismiss\n" and Fixture.reads == 1
         Fixture.split = False
+        result = subprocess.run(extension, env=env, input="", capture_output=True, text=True, timeout=2)
+        assert result.stdout == "dismiss\n" and Fixture.reads == 1
+        drag = command.copy()
+        drag[3], drag[-2] = "drag", "-2075"
+        Fixture.offset = 7
+        result = subprocess.run(drag, env=env, input="", capture_output=True, text=True, timeout=2)
+        assert result.stdout == "dismiss\n" and Fixture.reads == 1
+        Fixture.wrapper = True
+        for offset in (6, 7, 8):
+            Fixture.offset = offset
+            result = subprocess.run(command, env=env, input="", capture_output=True, text=True, timeout=2)
+            assert result.stdout == "dismiss\n" and Fixture.reads == 1
+        assert Fixture.link_queries == 3
+        Fixture.linked = True
+        test_copy(command, env)
+        Fixture.wrapper = False
+        Fixture.offset = 10
         test_copy(extension, env)
         Fixture.document = False
         Fixture.role = "text"

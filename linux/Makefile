@@ -34,5 +34,5 @@ uninstall:
 # Local source archive for makepkg, including the repository license.
 dist:
 	tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u+rwX,go+rX,go-w \
-	    --transform='s,^,$(SOURCE)/,' -czf $(SOURCE).tar.gz \
+	    --transform='s,^,$(SOURCE)/,' --exclude=__pycache__ -I 'gzip -n' -cf $(SOURCE).tar.gz \
 	    Makefile README.md hoverpop-plugin plugin tests helper/Cargo.{toml,lock} helper/src -C .. LICENSE

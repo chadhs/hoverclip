@@ -7,9 +7,26 @@ pub type Point = (i32, i32);
 pub type Rect = (i32, i32, i32, i32);
 pub type Range = (i32, i32);
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum GestureKind {
+    MultiClick,
+    Drag,
+    Extend,
+}
+
+#[derive(PartialEq)]
+pub enum DocumentRange {
+    Unsupported,
+    Selected {
+        owner: Object,
+        range: Range,
+        start_active: bool,
+    },
+}
+
 pub struct Gesture {
     pub pid: u32,
-    pub extending: bool,
+    pub kind: GestureKind,
     pub origin: Point,
     pub point: Point,
     pub release: Point,
@@ -147,7 +164,8 @@ pub trait Accessibility {
     fn bounds(&self, obj: &Object) -> Option<Rect>;
     fn range(&self, obj: &Object) -> Option<Option<Range>>;
     fn offset(&self, obj: &Object, point: Point) -> Option<i32>;
-    fn document_range(&self, document: &Object) -> Option<(Object, Range)>;
+    fn document_range(&self, document: &Object) -> Option<DocumentRange>;
+    fn caret(&self, obj: &Object) -> Option<i32>;
     fn linked_child(&self, obj: &Object, index: i32) -> Option<Object>;
     fn read(&self, obj: &Object, range: Range) -> Option<String>;
     fn extents(&self, obj: &Object, range: Range) -> Option<Rect>;
@@ -158,6 +176,7 @@ pub struct Selection {
     window: Object,
     hits: [Object; 2],
     wrappers: Vec<(Object, Range)>,
+    document: Option<(Object, DocumentRange)>,
     element: Object,
     range: Range,
     pub text: String,
@@ -235,6 +254,42 @@ impl Gesture {
         None
     }
 
+    // GetOffsetAtPoint reports the character under a click. Either half
+    // of the adjacent characters can resolve to the same insertion point.
+    fn matches_offsets(
+        &self,
+        offsets: [Option<i32>; 2],
+        (start, end): Range,
+        active: Option<i32>,
+    ) -> bool {
+        let [press, release] = offsets;
+        let at = |offset: Option<i32>, edge| offset.is_some_and(|p| p == edge || p == edge - 1);
+        match self.kind {
+            GestureKind::MultiClick => offsets
+                .into_iter()
+                .all(|p| p.is_some_and(|n| n >= start - 1 && n <= end)),
+            GestureKind::Extend => {
+                active.is_some_and(|edge| (edge == start || edge == end) && at(release, edge))
+            }
+            GestureKind::Drag => match (press, release) {
+                (Some(_), Some(_)) => {
+                    (at(press, start) && at(release, end)) || (at(press, end) && at(release, start))
+                }
+                // Only the endpoint in the text can supply an offset for a
+                // margin drag. A document also identifies the moving end.
+                (None, Some(_)) => active.map_or_else(
+                    || at(release, start) || at(release, end),
+                    |edge| at(release, edge),
+                ),
+                (Some(_), None) => active.map_or_else(
+                    || at(press, start) || at(press, end),
+                    |edge| at(press, if edge == start { end } else { start }),
+                ),
+                _ => false,
+            },
+        }
+    }
+
     pub fn inspect(
         &self,
         bus: &impl Accessibility,
@@ -278,7 +333,7 @@ impl Gesture {
             // be a margin even when the container implements Text.
             let container =
                 hits[0] != hits[1] && endpoints[1 - i].1.iter().any(|(other, _)| other == obj);
-            mapped[i] = node.selectable() && node.text && (!container || bus.range(obj)?.is_some());
+            mapped[i] = node.selectable() && node.text && !container;
         }
         // A drag may start in a margin. If it spans two text leaves, require
         // one selection owner covering both to avoid copying a fragment.
@@ -290,20 +345,33 @@ impl Gesture {
         };
         let web = path.iter().rposition(|(_, n)| n.role == "document web");
         let margin = mapped != [true, true];
-        // Shift-click supplies only the moving end, and a margin supplies
-        // no character offset. Require the document's actual endpoints in
-        // both cases. Never infer the anchor from a paragraph-local range.
-        let document = path
+        // A local range may be just one paragraph of a larger selection.
+        // Check the nearest document for every gesture and on every reread.
+        let document = match path
             .iter()
-            .find(|(_, node)| node.role.starts_with("document "));
-        let proof = if self.extending || margin {
-            if let Some((doc, _)) = document {
-                Some(bus.document_range(doc)?)
-            } else {
-                None
+            .find(|(_, node)| node.role.starts_with("document "))
+        {
+            Some((doc, _)) => Some((doc.clone(), bus.document_range(doc)?)),
+            None => None,
+        };
+        if original.is_some_and(|old| old.document != document) {
+            return None;
+        }
+        let proof = match &document {
+            Some((
+                _,
+                DocumentRange::Selected {
+                    owner,
+                    range,
+                    start_active,
+                },
+            )) => Some((owner, *range, *start_active)),
+            // Unsupported is distinct from a failed or contradictory query.
+            // Only a drag with two independently mapped ends can stand alone.
+            Some((_, DocumentRange::Unsupported)) if margin || self.kind != GestureKind::Drag => {
+                return None;
             }
-        } else {
-            None
+            _ => None,
         };
         let mut wrappers = Vec::new();
         for (i, (obj, node)) in path.iter().enumerate().rev() {
@@ -319,26 +387,36 @@ impl Gesture {
             if start < 0 || end <= start || end - start > 65536 {
                 return None;
             }
-            if self.extending || margin {
-                if let Some((owner, complete)) = &proof {
-                    if obj != owner {
-                        continue;
-                    }
-                    if *complete != range {
-                        return None;
-                    }
-                } else if !matches!(node.role.as_str(), "entry" | "text" | "terminal") {
-                    return None;
-                }
-            }
-            // A web document can expose a selected descendant as exactly
-            // one object replacement character. Only follow that object
-            // down a branch shared by both hits, never mixed content.
             let child = i.checked_sub(1).map(|j| &path[j].0).filter(|child| {
                 end - start == 1
-                    && first.iter().any(|(o, _)| o == *child)
-                    && last.iter().any(|(o, _)| o == *child)
+                    && (margin
+                        || (first.iter().any(|(o, _)| o == *child)
+                            && last.iter().any(|(o, _)| o == *child)))
             });
+            let mut active = None;
+            let mut wrapper_required = false;
+            if let Some((owner, complete, start_active)) = proof {
+                if owner == obj {
+                    if complete != range {
+                        return None;
+                    }
+                    active = Some(if start_active { start } else { end });
+                } else {
+                    // The only allowed intervening range is a single
+                    // placeholder pointing down the selected branch.
+                    if child.is_none() || !path[..i].iter().any(|(o, _)| o == owner) {
+                        return None;
+                    }
+                    wrapper_required = true;
+                }
+            } else if margin || self.kind == GestureKind::Extend {
+                if !matches!(node.role.as_str(), "entry" | "text" | "terminal") {
+                    return None;
+                }
+                if self.kind == GestureKind::Extend {
+                    active = Some(bus.caret(obj)?)
+                }
+            }
             if let Some(old) = original {
                 if let Some((wrapper, r)) = old.wrappers.get(wrappers.len()) {
                     if wrapper != obj || *r != range || child.is_none() {
@@ -354,9 +432,9 @@ impl Gesture {
                 1.0
             };
             let bounds = bus.bounds(obj)?;
-            let mut linked = false;
+            let mut offsets = [None; 2];
             for (index, (point, _)) in endpoints.iter().enumerate() {
-                if !mapped[index] || (index == 1 && self.point == self.release) {
+                if !mapped[index] {
                     continue;
                 }
                 let at = self.local(*point, units);
@@ -364,16 +442,22 @@ impl Gesture {
                     return None;
                 }
                 let offset = bus.offset(obj, at)?;
-                // The half-character before a caret can map to start - 1.
                 if offset < 0 {
-                    let expected = child?;
-                    if bus.linked_child(obj, start)? != *expected {
+                    child?;
+                    wrapper_required = true;
+                } else {
+                    if offset < start - 1 || offset > end {
                         return None;
                     }
-                    linked = true;
-                } else if offset < start - 1 || offset > end {
-                    return None;
+                    offsets[index] = Some(offset);
                 }
+            }
+            if !self.matches_offsets(offsets, range, active) {
+                child?;
+                wrapper_required = true;
+            }
+            if wrapper_required && bus.linked_child(obj, start)? != *child? {
+                return None;
             }
             let rect = bus.extents(obj, range).and_then(|r| self.global(r, units));
             if rect.is_some_and(|r| !self.near(r)) {
@@ -392,11 +476,15 @@ impl Gesture {
                 }
             }
             let text = bus.read(obj, range)?;
-            if text == "\u{fffc}" && child.is_some() && bus.range(obj)? == Some(range) {
+            if text == "\u{fffc}" && end - start == 1 {
+                let target = child?;
+                if bus.linked_child(obj, start)? != *target || bus.range(obj)? != Some(range) {
+                    return None;
+                }
                 wrappers.push((obj.clone(), range));
                 continue;
             }
-            if linked
+            if wrapper_required
                 || original.is_some_and(|old| old.wrappers != wrappers)
                 || text.trim().is_empty()
                 || text.chars().count() != (end - start) as usize
@@ -406,8 +494,14 @@ impl Gesture {
             {
                 return None;
             }
+            if let Some((doc, expected)) = &document
+                && bus.document_range(doc)? != *expected
+            {
+                return None;
+            }
             return Some((
                 Selection {
+                    document,
                     window,
                     hits,
                     wrappers,

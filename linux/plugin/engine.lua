@@ -47,7 +47,7 @@ end
 
 local e = { id = instance, serial = 0 }
 slot.current = e
-local down, previous, pending, button
+local down, previous, pending, button, pressedButton
 
 local function send(kind, ...)
   hl.dispatch(hl.dsp.event(table.concat({"hoverpop", e.id, kind, e.serial, ...}, "|")))
@@ -55,7 +55,7 @@ end
 
 function e.cancel()
   if pending then send("cancel") end
-  down, previous, pending, button = nil, nil, nil, nil
+  down, previous, pending, button, pressedButton = nil, nil, nil, nil, nil
 end
 
 function e.stop()
@@ -92,7 +92,7 @@ end
 
 -- An active window can sit underneath a launcher or an overlay that owns
 -- the mouse. Reject either endpoint if its target cannot be established.
-local function in_window(win, p)
+local function in_window(win, p, confirming)
   if not win or not p or not win.at or not win.size then return false end
   local a, size = win.at, win.size
   if not a.x or not a.y or not size.x or not size.y or p.x < a.x or p.y < a.y
@@ -102,7 +102,10 @@ local function in_window(win, p)
   for _, layer in ipairs(layers) do
     local level = tonumber(layer.layer)
     if type(layer.mapped) ~= "boolean" or not level then return false end
-    if layer.mapped and level >= 2 and layer.namespace ~= "hoverpop" then
+    -- Once both endpoints have been checked, another non-focusing
+    -- selection toolbar may appear in response to the same gesture.
+    local peer = confirming and layer.namespace == "omapop" and layer.keyboard_interactivity == 0
+    if layer.mapped and level >= 2 and layer.namespace ~= "hoverpop" and not peer then
       if type(layer.x) ~= "number" or type(layer.y) ~= "number"
           or type(layer.w) ~= "number" or type(layer.h) ~= "number" then return false end
       if p.x >= layer.x and p.y >= layer.y
@@ -112,12 +115,16 @@ local function in_window(win, p)
   return true
 end
 
+local function inside(rect, p)
+  return rect and p and p.x >= rect.x and p.x < rect.x + rect.w
+      and p.y >= rect.y and p.y < rect.y + rect.h
+end
+
 function e.press()
   local p = hl.get_cursor_pos()
   down = nil
-  if button and p and p.x >= button.x and p.x < button.x + button.w
-      and p.y >= button.y and p.y < button.y + button.h then
-    previous, button = nil, nil
+  if inside(button, p) then
+    pressedButton, previous, button = button, nil, nil
     return
   end
   local last = previous
@@ -135,6 +142,11 @@ local function matches(win, target)
 end
 
 function e.release()
+  if pressedButton then
+    if not inside(pressedButton, hl.get_cursor_pos()) then e.cancel() end
+    pressedButton = nil
+    return
+  end
   local start = down
   down = nil
   local win = hl.get_active_window()
@@ -156,7 +168,7 @@ function e.release()
     local mon = win.monitor
     local scale = (type(mon) == "table" or type(mon) == "userdata") and mon.scale or m.scale
     send("inspect", m.name, m.x, m.y, scale, win.pid, win.at.x, win.at.y,
-         start.x, start.y, p.x, p.y, start.shift and 1 or 0)
+         start.x, start.y, p.x, p.y, start.shift and "extend" or drag and "drag" or "click")
   end
 end
 
@@ -165,7 +177,7 @@ end
 function e.confirm(serial, x, y, w, h)
   if serial ~= e.serial or not pending then return end
   local win = hl.get_active_window()
-  if not matches(win, pending) or not in_window(win, pending) or not in_window(win, pending.release) then
+  if not matches(win, pending) or not in_window(win, pending, true) or not in_window(win, pending.release, true) then
     e.cancel()
     return
   end
@@ -183,6 +195,6 @@ function e.confirm(serial, x, y, w, h)
 end
 
 function e.finish(serial)
-  if serial == e.serial then pending, button = nil, nil end
+  if serial == e.serial then pending, button, pressedButton = nil, nil, nil end
 end
 send("ready", "installed")

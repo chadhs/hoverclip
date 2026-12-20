@@ -2,7 +2,7 @@ mod bus;
 mod clipboard;
 mod selection;
 
-use selection::{Accessibility, Gesture, Selection};
+use selection::{Accessibility, Gesture, GestureKind, Selection};
 use std::{
     io::{self, BufRead},
     sync::mpsc::{self, RecvTimeoutError},
@@ -13,9 +13,10 @@ fn gesture() -> Option<Gesture> {
     let mut args = std::env::args().skip(1);
     let pid = args.next()?.parse().ok()?;
     let scale: f64 = args.next()?.parse().ok()?;
-    let extending = match args.next()?.as_str() {
-        "0" => false,
-        "1" => true,
+    let kind = match args.next()?.as_str() {
+        "click" => GestureKind::MultiClick,
+        "drag" => GestureKind::Drag,
+        "extend" => GestureKind::Extend,
         _ => return None,
     };
     let mut coord = || args.next()?.parse::<i32>().ok();
@@ -24,7 +25,7 @@ fn gesture() -> Option<Gesture> {
     let release = (coord()?, coord()?);
     (pid > 0 && (0.25..=8.0).contains(&scale) && args.next().is_none()).then_some(Gesture {
         pid,
-        extending,
+        kind,
         scale,
         origin,
         point,

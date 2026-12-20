@@ -13,8 +13,18 @@ function place(g, screen, rect, w, h, bar) {
     const inset = side => bar && !bar.barHidden && bar.position === side ? bar.barSize : 0
     const top = 5 + inset("top")
     const left = 5 + inset("left")
-    return {
-        x: Math.max(left, Math.min(Math.round(center - g.mx - w / 2), screen.width - w - 5 - inset("right"))),
-        y: Math.max(top, Math.min(Math.round(above >= top ? above : below), screen.height - h - 5 - inset("bottom")))
+    const right = screen.width - w - 5 - inset("right")
+    const bottom = screen.height - h - 5 - inset("bottom")
+    if (right < left || bottom < top) return null
+    const px = g.x - g.mx, py = g.y - g.my
+    const buttonX = Math.round(Math.max(left, Math.min(center - g.mx - w / 2, right)))
+    // Range extents can start below the actual release. Never arm a
+    // button under the pointer, even after switching sides near an edge.
+    for (const candidate of [above, below, py - h - 16, py + 16]) {
+        const buttonY = Math.round(candidate)
+        if (buttonY < top || buttonY > bottom) continue
+        if (px >= buttonX && px < buttonX + w && py >= buttonY && py < buttonY + h) continue
+        return { x: buttonX, y: buttonY }
     }
+    return null
 }

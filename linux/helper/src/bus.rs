@@ -163,16 +163,38 @@ impl Accessibility for Bus {
             .ok()?;
         Some(offset)
     }
-    fn document_range(&self, doc: &Object) -> Option<(Object, Range)> {
+    fn caret(&self, obj: &Object) -> Option<i32> {
+        self.proxy(obj)?.get(T, "CaretOffset").ok()
+    }
+    fn document_range(&self, doc: &Object) -> Option<DocumentRange> {
         type Span = (Object, i32, Object, i32, bool);
-        let (spans,): (Vec<Span>,) = self
-            .proxy(doc)?
-            .method_call("org.a11y.atspi.Document", "GetTextSelections", ())
-            .ok()?;
-        let [(start, a, end, b, _)] = spans.as_slice() else {
+        let result: Result<(Vec<Span>,), _> =
+            self.proxy(doc)?
+                .method_call("org.a11y.atspi.Document", "GetTextSelections", ());
+        let spans = match result {
+            Ok((spans,)) => spans,
+            Err(err)
+                if matches!(
+                    err.name(),
+                    Some(
+                        "org.freedesktop.DBus.Error.UnknownMethod"
+                            | "org.freedesktop.DBus.Error.UnknownInterface"
+                            | "org.freedesktop.DBus.Error.NotSupported"
+                    )
+                ) =>
+            {
+                return Some(DocumentRange::Unsupported);
+            }
+            Err(_) => return None,
+        };
+        let [(start, a, end, b, start_active)] = spans.as_slice() else {
             return None;
         };
-        (start == end && start.0 == doc.0).then(|| (start.clone(), (*a, *b)))
+        (start == end && start.0 == doc.0 && *a >= 0 && a < b).then(|| DocumentRange::Selected {
+            owner: start.clone(),
+            range: (*a, *b),
+            start_active: *start_active,
+        })
     }
     fn linked_child(&self, obj: &Object, index: i32) -> Option<Object> {
         const H: &str = "org.a11y.atspi.Hypertext";

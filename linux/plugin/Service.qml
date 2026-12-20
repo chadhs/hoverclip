@@ -185,14 +185,14 @@ Item {
         }
         const serial = Number(f[3])
         if (!Number.isSafeInteger(serial) || serial < 1) return
-        if (f[2] === "inspect" && f.length === 16 && (f[15] === "0" || f[15] === "1")) {
+        if (f[2] === "inspect" && f.length === 16 && ["click", "drag", "extend"].includes(f[15])) {
             dismiss()
-            const values = f.slice(5).map(Number)
+            const values = f.slice(5, 15).map(Number)
             if (!values.every(Number.isFinite)) return
             const [mx, my, scale, pid, ox, oy, sx, sy, x, y] = values
             const screen = Quickshell.screens.find(s => s.name === f[4])
             if (!screen || scale < 0.25 || scale > 8 || !Number.isSafeInteger(pid) || pid < 1) return
-            gesture = {serial, screen, mx, my, x, y, pid, scale, ox, oy, sx, sy, shift: f[15]}
+            gesture = {serial, screen, mx, my, x, y, pid, scale, ox, oy, sx, sy, kind: f[15]}
             phase = "settling"
             settle.restart()
         } else if (gesture && gesture.serial === serial) {
@@ -211,7 +211,7 @@ Item {
         const g = gesture
         if (!g || !active || phase !== "settling") return
         waitFor("reading", 900)
-        const command = [directory + "hoverpop-helper", String(g.pid), String(g.scale), g.shift]
+        const command = [directory + "hoverpop-helper", String(g.pid), String(g.scale), g.kind]
                          .concat([g.ox, g.oy, g.sx, g.sy, g.x, g.y].map(n => String(Math.round(n))))
         worker = helper.createObject(root, {ticket: generation, command: command})
         if (worker) worker.running = true
@@ -225,6 +225,7 @@ Item {
             const rect = line.split(" ").slice(1).map(Number)
             const w = popup.buttonWidth, h = popup.buttonHeight
             const position = Placement.place(g, g.screen, rect, w, h, hostBar)
+            if (!position) { dismiss(); return }
             popup.screen = g.screen
             popup.localX = position.x
             popup.localY = position.y
@@ -246,7 +247,8 @@ Item {
     function copy() {
         if (phase !== "visible" || !worker || !active) return
         popup.visible = false
-        waitFor("checking", 900)
+        // A poll already in progress and the Copy check each get 500 ms.
+        waitFor("checking", 1300)
         worker.write("copy\n")
     }
 
