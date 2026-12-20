@@ -42,6 +42,7 @@ final class SettingsWindow: NSWindow {
     }
 }
 
+@MainActor
 private struct SettingsView: View {
     @ObservedObject var preferences: Preferences
     @State private var invalidApp = false
