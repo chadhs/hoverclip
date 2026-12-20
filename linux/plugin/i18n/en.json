@@ -1,0 +1,8 @@
+{
+  "copy": "Copy",
+  "pause": "Pause",
+  "resume": "Resume",
+  "quit": "Quit HoverPop",
+  "paused": "HoverPop paused",
+  "stopped": "HoverPop stopped"
+}

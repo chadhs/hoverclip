@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.chadhs.hoverpop",
+  "name": "HoverPop",
+  "version": "0.1.0",
+  "author": "Chad Stovern",
+  "license": "BSD-3-Clause",
+  "description": "Copy selected text from a small floating toolbar.",
+  "kinds": ["service", "bar-widget"],
+  "entryPoints": { "service": "Service.qml", "barWidget": "BarWidget.qml" },
+  "service": {
+    "displayName": "HoverPop",
+    "description": "Offer Copy after a mouse selection verified through AT-SPI.",
+    "defaults": {}, "schema": []
+  },
+  "barWidget": {
+    "displayName": "HoverPop",
+    "description": "Pause, resume or quit HoverPop.",
+    "category": "Utilities",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
