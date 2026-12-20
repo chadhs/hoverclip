@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Combine
 
 @main
 @MainActor
@@ -14,7 +15,10 @@ final class HoverPop: NSObject, NSApplicationDelegate {
     private var mouseDown: CGPoint?
     private var generation = 0
     private var current: Selection?
-    private var link: URL?
+    private var links = [URL]()
+    private let preferences = Preferences()
+    private var preferenceChanges: AnyCancellable?
+    private lazy var settings = SettingsWindow(preferences: preferences)
     private var expiry: Timer?
 
     static func main() {
@@ -30,6 +34,7 @@ final class HoverPop: NSObject, NSApplicationDelegate {
         statusItem.button?.image = .hoverPop
         statusItem.button?.toolTip = "HoverPop"
         panel.onAction = { [weak self] in self?.perform($0) }
+        preferenceChanges = preferences.objectWillChange.sink { [weak self] _ in self?.dismiss() }
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didActivateApplicationNotification,
                      NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.willSleepNotification] {
@@ -55,6 +60,8 @@ final class HoverPop: NSObject, NSApplicationDelegate {
             permissionTimer = Timer.scheduledTimer(timeInterval: 2, target: self,
                 selector: #selector(permissionChanged), userInfo: nil, repeats: true)
         }
+        menu.addItem(withTitle: "Settings…", action: #selector(showSettings),
+                     keyEquivalent: ",").target = self
         menu.addItem(launchAtLogin.makeMenuItem())
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit HoverPop", action: #selector(NSApplication.terminate(_:)),
@@ -64,6 +71,11 @@ final class HoverPop: NSObject, NSApplicationDelegate {
 
     @objc private func permissionChanged() {
         if AXIsProcessTrusted() { checkPermission() }
+    }
+
+    @objc private func showSettings() {
+        dismiss()
+        settings.show()
     }
 
     @objc private func openSettings() {
@@ -82,8 +94,9 @@ final class HoverPop: NSObject, NSApplicationDelegate {
             mouseDown = nil
             guard event.clickCount >= 2 || event.modifierFlags.contains(.shift) ||
                     hypot(start.x - pointer.x, start.y - pointer.y) >= 3,
-                  let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
-            inspect(pid: pid, start: start, pointer: pointer)
+                  let app = NSWorkspace.shared.frontmostApplication,
+                  preferences.allows(app.bundleIdentifier) else { return }
+            inspect(pid: app.processIdentifier, start: start, pointer: pointer)
         default:
             mouseDown = nil
             dismiss()
@@ -93,13 +106,14 @@ final class HoverPop: NSObject, NSApplicationDelegate {
     private func inspect(pid: pid_t, start: CGPoint, pointer: CGPoint) {
         dismiss()
         let request = generation
+        let detectLinks = !preferences.disabled.contains(.link)
         // Observe only that a key was pressed while a selection is pending or visible.
         keyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] _ in self?.dismiss() }
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(80)) { [weak self] in
             guard let self, generation == request else { return }
             reader.async {
                 let selection = Selection.read(pid: pid)
-                let url = selection.flatMap { WebActions.firstLink(in: $0.text) }
+                let urls = detectLinks ? selection.map { WebActions.links(in: $0.text) } ?? [] : []
                 DispatchQueue.main.async {
                     guard self.generation == request else { return }
                     guard let selection, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
@@ -108,9 +122,12 @@ final class HoverPop: NSObject, NSApplicationDelegate {
                     let bounds = selection.bounds.map { Placement.appKitRect($0, primaryTop: primary.frame.maxY) }
                     guard Placement.matchesGesture(selection: bounds, start: start, end: pointer)
                     else { self.dismiss(); return }
+                    let actions = self.preferences.visibleActions(linkCount: urls.count)
+                    guard !actions.isEmpty else { self.dismiss(); return }
                     self.current = selection
-                    self.link = url
-                    self.panel.present(hasLink: url != nil, pointer: pointer, bounds: bounds)
+                    self.links = urls
+                    self.panel.present(actions: actions, engine: self.preferences.engine, linkCount: urls.count,
+                                       theme: self.preferences.theme, pointer: pointer, bounds: bounds)
                     self.expiry = Timer.scheduledTimer(timeInterval: 5, target: self,
                         selector: #selector(self.dismiss), userInfo: nil, repeats: false)
                 }
@@ -120,7 +137,7 @@ final class HoverPop: NSObject, NSApplicationDelegate {
 
     private func perform(_ action: Action) {
         guard let selection = current else { return }
-        let url = link
+        let urls = links
         // Stop the timeout at the click. New input can still cancel the AX check.
         hidePanel()
         let request = generation
@@ -133,9 +150,12 @@ final class HoverPop: NSObject, NSApplicationDelegate {
                 else { return }
                 switch action {
                 case .link:
-                    if let url { NSWorkspace.shared.open(url) }
+                    WebActions.openLinks(urls, confirm: self.confirmOpenLinks) { NSWorkspace.shared.open($0) }
                 case .search:
-                    if let search = WebActions.search(selection.text) { NSWorkspace.shared.open(search) }
+                    if let search = WebActions.search(selection.text, engine: self.preferences.engine,
+                                                      customURL: self.preferences.customURL) {
+                        NSWorkspace.shared.open(search)
+                    }
                 case .cut, .copy, .paste:
                     selection.send(action)
                 }
@@ -143,12 +163,22 @@ final class HoverPop: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func confirmOpenLinks(_ count: Int) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Open \(count) links in your browser?"
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Open All")
+        alert.window.level = .modalPanel
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
     @objc private func dismiss() {
         generation += 1
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         current = nil
-        link = nil
+        links = []
         hidePanel()
     }
 

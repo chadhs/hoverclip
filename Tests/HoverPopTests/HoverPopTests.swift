@@ -25,7 +25,7 @@ final class HoverPopTests: XCTestCase {
         let cases = try JSONDecoder().decode([[String?]].self, from: Data(contentsOf: file))
         for pair in cases {
             let text = try XCTUnwrap(pair[0])
-            XCTAssertEqual(WebActions.firstLink(in: text)?.absoluteString, pair[1], text)
+            XCTAssertEqual(WebActions.links(in: text).first?.absoluteString, pair[1], text)
         }
     }
 
@@ -78,11 +78,12 @@ final class HoverPopTests: XCTestCase {
         var performed = [Action]()
         panel.onAction = { performed.append($0) }
         for hasLink in [true, false, true] {
-            let size = panel.prepare(hasLink: hasLink)
+            let expected = Action.allCases.filter { hasLink || $0 != .link }
+            let size = panel.prepare(actions: expected, engine: .google,
+                                     linkCount: hasLink ? 1 : 0, theme: .dark)
             panel.setContentSize(size)
             let buttons = panel.contentView!.subviews.compactMap { $0 as? NSButton }.filter { !$0.isHidden }
-            let expected = Action.allCases.filter { hasLink || $0 != .link }
-            XCTAssertEqual(buttons.map { $0.accessibilityLabel() }, expected.map(\.rawValue))
+            XCTAssertEqual(buttons.map { $0.accessibilityLabel() }, expected.map { $0.label(engine: .google, linkCount: 1) })
             for button in buttons {
                 XCTAssertTrue(panel.contentView!.bounds.contains(button.frame))
                 XCTAssertTrue(button.acceptsFirstMouse(for: nil))

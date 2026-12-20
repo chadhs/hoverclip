@@ -1,20 +1,52 @@
 import Darwin
 import Foundation
 
+enum SearchEngine: String, CaseIterable {
+    case google = "Google", duckDuckGo = "DuckDuckGo", bing = "Bing"
+    case brave = "Brave", kagi = "Kagi", custom = "Custom"
+
+    func template(_ customURL: String) -> String? {
+        switch self {
+        case .google: return "https://www.google.com/search?q=***"
+        case .duckDuckGo: return "https://duckduckgo.com/?q=***"
+        case .bing: return "https://www.bing.com/search?q=***"
+        case .brave: return "https://search.brave.com/search?q=***"
+        case .kagi: return "https://kagi.com/search?q=***"
+        case .custom:
+            guard customURL.components(separatedBy: "***").count == 2,
+                  let parts = URLComponents(string: customURL),
+                  parts.scheme?.lowercased() == "https", let host = parts.host, !host.isEmpty,
+                  parts.user == nil, parts.password == nil,
+                  parts.percentEncodedPath.contains("***") || parts.percentEncodedQuery?.contains("***") == true,
+                  parts.url != nil else { return nil }
+            return customURL
+        }
+    }
+}
+
 enum WebActions {
-    static func search(_ selection: String) -> URL? {
+    static func search(_ selection: String, engine: SearchEngine = .google, customURL: String = "") -> URL? {
         let text = selection.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty,
+        guard !text.isEmpty, let template = engine.template(customURL),
               let query = text.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
         else { return nil }
-        return URL(string: "https://www.google.com/search?q=" + query)
+        return URL(string: template.replacingOccurrences(of: "***", with: query))
     }
 
-    static func firstLink(in selection: String) -> URL? {
+    static func links(in selection: String) -> [URL] {
+        var seen = Set<URL>()
+        var result = [URL]()
         for word in selection.split(whereSeparator: \.isWhitespace) {
-            if let url = webURL(trimPunctuation(word)) { return url }
+            if let url = webURL(trimPunctuation(word)), seen.insert(url).inserted {
+                result.append(url)
+            }
         }
-        return nil
+        return result
+    }
+
+    static func openLinks(_ urls: [URL], confirm: (Int) -> Bool, open: (URL) -> Void) {
+        guard urls.count <= 5 || confirm(urls.count) else { return }
+        urls.forEach(open)
     }
 
     private static func trimPunctuation(_ word: Substring) -> String {
