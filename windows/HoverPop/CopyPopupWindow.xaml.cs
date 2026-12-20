@@ -16,6 +16,7 @@ public partial class CopyPopupWindow : Window, IPopupView
 
     private HwndSource? _hwndSource;
     private bool _hasShownOnce;
+    private bool _isClosed;
     private long _visibilityVersion;
     private BoundsSnapshot? _cachedButtonBounds;
 
@@ -38,6 +39,28 @@ public partial class CopyPopupWindow : Window, IPopupView
     // Lock-free cached physical screen bounds of CopyButton only (excluding transparent window margin).
     public ScreenRect? BoundsPhysical => Volatile.Read(ref _cachedButtonBounds)?.Bounds;
 
+    internal nint GetClipboardOwnerHandle()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            return Dispatcher.Invoke(GetClipboardOwnerHandle);
+        }
+
+        if (_isClosed)
+        {
+            return 0;
+        }
+
+        var helper = new WindowInteropHelper(this);
+        nint hwnd = helper.Handle;
+        if (hwnd == 0)
+        {
+            hwnd = helper.EnsureHandle();
+        }
+
+        return hwnd;
+    }
+
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
@@ -56,6 +79,7 @@ public partial class CopyPopupWindow : Window, IPopupView
 
     protected override void OnClosed(EventArgs e)
     {
+        _isClosed = true;
         ClearCachedButtonBounds();
         _hwndSource?.RemoveHook(WndProc);
         _hwndSource = null;

@@ -47,14 +47,17 @@ public partial class App : System.Windows.Application
         _popupWindow.CopyRequested += OnCopyRequested;
 
         var reader = new UiaSelectionReader();
-        var clipboardWriter = new StaClipboardWriter(Dispatcher, NativeMethods.GetForegroundWindow);
+        var clipboardWriter = new StaClipboardWriter(
+            Dispatcher,
+            _popupWindow.GetClipboardOwnerHandle,
+            NativeMethods.GetForegroundWindow);
         _controller = new HoverPopController(reader, clipboardWriter, _popupWindow, NativeMethods.GetForegroundWindow);
 
         _mouseHook = new LowLevelMouseHook(
             Dispatcher,
             OnMouseHookEvent,
             () => _popupWindow?.BoundsPhysical,
-            NativeMethods.GetForegroundWindow);
+            NativeMethods.GetRootWindowAtPoint);
         _foregroundHook = new ForegroundWindowHook(OnForegroundWindowChanged);
 
         if (!_mouseHook.IsInstalled || !_foregroundHook.IsInstalled)
@@ -98,7 +101,7 @@ public partial class App : System.Windows.Application
 
     private void OnForegroundWindowChanged(nint hwnd)
     {
-        _gestureTracker?.Reset();
+        _gestureTracker?.OnForegroundWindowChanged(hwnd);
         _controller?.OnForegroundWindowChanged(hwnd);
     }
 
@@ -117,13 +120,13 @@ public partial class App : System.Windows.Application
                 mouseEvent.Point,
                 mouseEvent.TimestampMs,
                 activeBounds,
-                mouseEvent.ForegroundWindow),
+                mouseEvent.SourceWindow),
             MouseHookEventKind.Up => _gestureTracker.OnMouseUp(
                 mouseEvent.Button,
                 mouseEvent.Point,
                 mouseEvent.TimestampMs,
                 activeBounds,
-                mouseEvent.ForegroundWindow),
+                mouseEvent.SourceWindow),
             MouseHookEventKind.Wheel => _gestureTracker.OnMouseWheel(activeBounds),
             _ => new GestureDecision(GestureAction.None)
         };

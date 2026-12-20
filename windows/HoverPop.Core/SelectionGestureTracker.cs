@@ -175,6 +175,28 @@ public sealed class SelectionGestureTracker
         return new GestureDecision(GestureAction.Dismiss);
     }
 
+    public void OnForegroundWindowChanged(nint newForegroundWindow)
+    {
+        if (newForegroundWindow == 0)
+        {
+            Reset();
+            return;
+        }
+
+        if (_leftButtonDown && (_pressedInsidePopup || _leftDownWindowHandle != newForegroundWindow))
+        {
+            _leftButtonDown = false;
+            _pressedInsidePopup = false;
+            _leftDownWindowHandle = 0;
+        }
+
+        if (_hasPreviousClick && _previousClickWindowHandle != newForegroundWindow)
+        {
+            _hasPreviousClick = false;
+            _previousClickWindowHandle = 0;
+        }
+    }
+
     public void Reset()
     {
         _leftButtonDown = false;

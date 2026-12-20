@@ -168,7 +168,125 @@ Run("Gesture: zero source window handle does not trigger selection read", () =>
     var tracker = new SelectionGestureTracker(dragThresholdPx: 6);
     tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(100, 200), 1000, null, 0);
     var up = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(180, 200), 1100, null, 0);
-    AssertEqual(GestureAction.None, up.Action, "Drag with zero HWND must not trigger");
+    AssertEqual(GestureAction.None, up.Action, "Drag with zero HWND on down and up must not trigger");
+
+    tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(100, 200), 1200, null, 100);
+    var zeroUp = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(180, 200), 1300, null, 0);
+    AssertEqual(GestureAction.None, zeroUp.Action, "Drag with zero HWND on up must not trigger");
+
+    tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(100, 200), 1400, null, 0);
+    var zeroDown = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(180, 200), 1500, null, 100);
+    AssertEqual(GestureAction.None, zeroDown.Action, "Drag with zero HWND on down must not trigger");
+});
+
+Run("Gesture: inactive window first drag succeeds when that same window activates", () =>
+{
+    var tracker = new SelectionGestureTracker(dragThresholdPx: 6);
+
+    // Down lands on inactive window 200 (pointer root HWND), then window 200 activates.
+    var down = tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(100, 200), 1000, null, 200);
+    AssertEqual(GestureAction.Dismiss, down.Action);
+
+    tracker.OnForegroundWindowChanged(200);
+
+    var up = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(180, 205), 1120, null, 200);
+    AssertEqual(GestureAction.TriggerSelectionRead, up.Action, "Activating the clicked window must preserve pending drag");
+    AssertEqual(new ScreenPoint(180, 205), up.AnchorPoint);
+    AssertEqual((nint)200, up.SourceWindowHandle);
+});
+
+Run("Gesture: inactive window first double-click succeeds when that same window activates", () =>
+{
+    // Activation between first down and first up.
+    var tracker1 = new SelectionGestureTracker(dragThresholdPx: 6, doubleClickTimeMs: 400, doubleClickDistancePx: 8);
+    tracker1.OnMouseDown(MouseButton.Left, new ScreenPoint(300, 300), 1000, null, 200);
+    tracker1.OnForegroundWindowChanged(200);
+    var firstUp1 = tracker1.OnMouseUp(MouseButton.Left, new ScreenPoint(300, 300), 1030, null, 200);
+    AssertEqual(GestureAction.None, firstUp1.Action);
+
+    tracker1.OnMouseDown(MouseButton.Left, new ScreenPoint(301, 300), 1150, null, 200);
+    var secondUp1 = tracker1.OnMouseUp(MouseButton.Left, new ScreenPoint(301, 300), 1180, null, 200);
+    AssertEqual(GestureAction.TriggerSelectionRead, secondUp1.Action, "Double-click with activation during first click must trigger");
+    AssertEqual((nint)200, secondUp1.SourceWindowHandle);
+
+    // Activation between first up and second down.
+    var tracker2 = new SelectionGestureTracker(dragThresholdPx: 6, doubleClickTimeMs: 400, doubleClickDistancePx: 8);
+    tracker2.OnMouseDown(MouseButton.Left, new ScreenPoint(300, 300), 2000, null, 200);
+    var firstUp2 = tracker2.OnMouseUp(MouseButton.Left, new ScreenPoint(300, 300), 2030, null, 200);
+    AssertEqual(GestureAction.None, firstUp2.Action);
+
+    tracker2.OnForegroundWindowChanged(200);
+
+    tracker2.OnMouseDown(MouseButton.Left, new ScreenPoint(301, 300), 2150, null, 200);
+    var secondUp2 = tracker2.OnMouseUp(MouseButton.Left, new ScreenPoint(301, 300), 2180, null, 200);
+    AssertEqual(GestureAction.TriggerSelectionRead, secondUp2.Action, "Double-click with activation between clicks must trigger");
+    AssertEqual((nint)200, secondUp2.SourceWindowHandle);
+});
+
+Run("Gesture: unrelated foreground switch resets pending drag and first click", () =>
+{
+    var tracker = new SelectionGestureTracker(dragThresholdPx: 6, doubleClickTimeMs: 400, doubleClickDistancePx: 8);
+
+    // Unrelated switch during drag.
+    tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(100, 200), 1000, null, 200);
+    tracker.OnForegroundWindowChanged(300);
+    var dragUp = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(200, 200), 1100, null, 200);
+    AssertEqual(GestureAction.None, dragUp.Action, "Unrelated foreground switch must cancel pending drag");
+
+    // Zero foreground handle during drag.
+    tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(100, 200), 1200, null, 200);
+    tracker.OnForegroundWindowChanged(0);
+    var zeroSwitchUp = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(200, 200), 1300, null, 200);
+    AssertEqual(GestureAction.None, zeroSwitchUp.Action, "Zero foreground switch must cancel pending drag");
+
+    // Unrelated switch between clicks of a double-click (even if original window later regains focus).
+    tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(300, 300), 2000, null, 200);
+    tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(300, 300), 2030, null, 200);
+    tracker.OnForegroundWindowChanged(300);
+    tracker.OnForegroundWindowChanged(200);
+    tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(300, 300), 2150, null, 200);
+    var secondUp = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(300, 300), 2180, null, 200);
+    AssertEqual(GestureAction.None, secondUp.Action, "Unrelated foreground switch must cancel pending first click");
+});
+
+await RunAsync("Gesture + Controller: non-activating shadow drags are rejected before reading", async () =>
+{
+    var tracker = new SelectionGestureTracker(dragThresholdPx: 6);
+    var buttonBounds = new ScreenRect(208, 108, 272, 128);
+    nint foregroundWindow = 100;
+    nint popupWindow = 900;
+
+    // 1. Down in transparent shadow margin (popup HWND 900), popup hides, release over underlying window 100.
+    var marginDown = tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(202, 102), 1000, buttonBounds, popupWindow);
+    AssertEqual(GestureAction.Dismiss, marginDown.Action, "Shadow margin down must dismiss");
+
+    var underlyingUp = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(260, 102), 1080, null, foregroundWindow);
+    AssertEqual(GestureAction.None, underlyingUp.Action, "Shadow-to-underlying cross-window drag must not trigger");
+
+    // 2. Drag entirely over a non-activating window 900 while window 100 stays foreground.
+    int readCalls = 0;
+    var reader = new FakeSelectionReader
+    {
+        ReadHandler = (pt, _) =>
+        {
+            readCalls++;
+            return Task.FromResult(SelectionReadResult.Success(
+                new SelectionSnapshot(foregroundWindow, 500, [7], "Wrong", "range", pt)));
+        }
+    };
+    var clipboard = new FakeClipboardWriter();
+    var popup = new FakePopupView();
+    using var controller = new HoverPopController(reader, clipboard, popup, () => foregroundWindow, new ImmediateDelayScheduler());
+
+    tracker.OnMouseDown(MouseButton.Left, new ScreenPoint(202, 102), 2000, buttonBounds, popupWindow);
+    var nonActivatingUp = tracker.OnMouseUp(MouseButton.Left, new ScreenPoint(260, 102), 2080, buttonBounds, popupWindow);
+    if (nonActivatingUp.Action == GestureAction.TriggerSelectionRead)
+    {
+        await controller.TriggerSelectionReadAsync(nonActivatingUp.AnchorPoint, nonActivatingUp.SourceWindowHandle);
+    }
+
+    AssertEqual(0, readCalls, "Non-activating window drag must be rejected before reading");
+    Assert(!popup.IsVisible, "Popup must not show for non-activating window drag");
 });
 
 Run("Gesture: hook-time button bounds prevent queued Copy tap from dismissing after popup hides", () =>

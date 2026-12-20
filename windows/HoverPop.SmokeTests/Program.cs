@@ -8,8 +8,10 @@ using HoverPop.Core;
 
 internal static class Program
 {
+    private const string ClipboardOptInEnvVar = "HOVERPOP_RUN_CLIPBOARD_SMOKE_TESTS";
+
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -17,6 +19,7 @@ internal static class Program
             return 1;
         }
 
+        bool runClipboardTests = ShouldRunClipboardSmokeTests(args);
         int exitCode = 1;
         Exception? failure = null;
 
@@ -86,6 +89,10 @@ internal static class Program
                 try
                 {
                     RunUiaSmokeChecks(hwnd, currentPid, simulatedOtherOwnPid);
+                    if (runClipboardTests)
+                    {
+                        RunClipboardSmokeChecks(app.Dispatcher, hwnd);
+                    }
                     exitCode = 0;
                 }
                 catch (Exception ex)
@@ -116,12 +123,187 @@ internal static class Program
 
         if (failure is not null)
         {
-            Console.Error.WriteLine($"FAIL  Windows UIA smoke test: {failure}");
+            Console.Error.WriteLine($"FAIL  Windows smoke test: {failure}");
             return 1;
         }
 
         Console.WriteLine("PASS  Windows UIA smoke test: safe TextBox, PasswordBox fail-closed, empty selection, and own-window guard.");
+        if (runClipboardTests)
+        {
+            Console.WriteLine("PASS  Windows clipboard smoke test: hidden popup owner HWND Unicode write and busy-clipboard sentinel preservation.");
+        }
+        else
+        {
+            Console.WriteLine($"SKIP  Windows clipboard smoke test (opt in via --clipboard or {ClipboardOptInEnvVar}=1 to avoid overwriting your clipboard).");
+        }
+
         return exitCode;
+    }
+
+    private static bool ShouldRunClipboardSmokeTests(string[] args)
+    {
+        if (args.Any(arg => string.Equals(arg, "--clipboard", StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        string? envValue = Environment.GetEnvironmentVariable(ClipboardOptInEnvVar);
+        return string.Equals(envValue, "1", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(envValue, "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void RunClipboardSmokeChecks(Dispatcher dispatcher, nint fixtureHwnd)
+    {
+        CopyPopupWindow popupWindow = dispatcher.Invoke(() => new CopyPopupWindow());
+        try
+        {
+            nint ownerHwnd = popupWindow.GetClipboardOwnerHandle();
+            if (ownerHwnd == 0 || !NativeMethods.IsWindow(ownerHwnd))
+            {
+                throw new InvalidOperationException("Hidden CopyPopupWindow did not provide a valid clipboard owner HWND.");
+            }
+
+            bool popupVisible = dispatcher.Invoke(() => popupWindow.IsVisible);
+            if (popupVisible)
+            {
+                throw new InvalidOperationException("CopyPopupWindow must remain hidden when creating its clipboard owner handle.");
+            }
+
+            var writer = new StaClipboardWriter(
+                dispatcher,
+                popupWindow.GetClipboardOwnerHandle,
+                () => fixtureHwnd);
+
+            // 1. Unicode plain-text write succeeds via single-attempt Win32 CF_UNICODETEXT.
+            const string unicodeSample = "café — 日本語 🚀\r\nHoverPop";
+            CopyAttemptResult unicodeResult = writer
+                .WritePlainTextAsync(unicodeSample, fixtureHwnd, CancellationToken.None)
+                .GetAwaiter()
+                .GetResult();
+            if (!unicodeResult.Succeeded)
+            {
+                throw new InvalidOperationException(
+                    $"Expected Unicode clipboard write to succeed, got failure: '{unicodeResult.FailureReason}'.");
+            }
+
+            string actualUnicode = dispatcher.Invoke(() => Clipboard.GetText(TextDataFormat.UnicodeText));
+            if (!string.Equals(unicodeSample, actualUnicode, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"Clipboard Unicode text mismatch. Expected '{unicodeSample}', got '{actualUnicode}'.");
+            }
+
+            // 2. When another thread holds the clipboard open, write fails cleanly without retrying
+            // and leaves the existing sentinel untouched.
+            const string sentinel = "HOVERPOP-CLIPBOARD-SENTINEL-9d12a3a";
+            CopyAttemptResult sentinelResult = writer
+                .WritePlainTextAsync(sentinel, fixtureHwnd, CancellationToken.None)
+                .GetAwaiter()
+                .GetResult();
+            if (!sentinelResult.Succeeded)
+            {
+                throw new InvalidOperationException(
+                    $"Failed to seed clipboard sentinel: '{sentinelResult.FailureReason}'.");
+            }
+
+            using var clipboardHeld = new ManualResetEventSlim(false);
+            using var releaseClipboard = new ManualResetEventSlim(false);
+            Exception? holderFailure = null;
+
+            var holderThread = new Thread(() =>
+            {
+                bool opened = false;
+                try
+                {
+                    var parameters = new HwndSourceParameters("HoverPopClipboardHolder")
+                    {
+                        Width = 1,
+                        Height = 1,
+                        WindowStyle = 0
+                    };
+
+                    using var holderSource = new HwndSource(parameters);
+                    nint holderHwnd = holderSource.Handle;
+                    if (holderHwnd == 0)
+                    {
+                        throw new InvalidOperationException("Failed to create clipboard holder window.");
+                    }
+
+                    if (!NativeMethods.OpenClipboard(holderHwnd))
+                    {
+                        throw new InvalidOperationException("Holder thread could not open clipboard.");
+                    }
+
+                    opened = true;
+                    clipboardHeld.Set();
+                    releaseClipboard.Wait(TimeSpan.FromSeconds(10));
+                }
+                catch (Exception ex)
+                {
+                    holderFailure = ex;
+                    clipboardHeld.Set();
+                }
+                finally
+                {
+                    if (opened)
+                    {
+                        _ = NativeMethods.CloseClipboard();
+                    }
+                }
+            })
+            {
+                IsBackground = true
+            };
+            holderThread.SetApartmentState(ApartmentState.STA);
+            holderThread.Start();
+
+            try
+            {
+                if (!clipboardHeld.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new TimeoutException("Timed out waiting for holder thread to acquire clipboard.");
+                }
+
+                if (holderFailure is not null)
+                {
+                    throw new InvalidOperationException("Clipboard holder thread failed.", holderFailure);
+                }
+
+                CopyAttemptResult busyResult = writer
+                    .WritePlainTextAsync("SHOULD-NOT-OVERWRITE", fixtureHwnd, CancellationToken.None)
+                    .GetAwaiter()
+                    .GetResult();
+                if (busyResult.Succeeded)
+                {
+                    throw new InvalidOperationException(
+                        "Expected clipboard write to fail when clipboard is held by another thread.");
+                }
+            }
+            finally
+            {
+                releaseClipboard.Set();
+                if (!holderThread.Join(TimeSpan.FromSeconds(5)))
+                {
+                    throw new TimeoutException("Timed out waiting for clipboard holder thread to exit.");
+                }
+            }
+
+            if (holderFailure is not null)
+            {
+                throw new InvalidOperationException("Clipboard holder thread failed.", holderFailure);
+            }
+
+            string afterBusy = dispatcher.Invoke(() => Clipboard.GetText(TextDataFormat.UnicodeText));
+            if (!string.Equals(sentinel, afterBusy, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"Expected sentinel '{sentinel}' to remain unchanged after busy write, got '{afterBusy}'.");
+            }
+        }
+        finally
+        {
+            dispatcher.Invoke(() => popupWindow.Close());
+        }
     }
 
     private static void RunUiaSmokeChecks(nint windowHandle, int fixturePid, int simulatedOwnPid)

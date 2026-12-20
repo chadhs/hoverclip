@@ -30,8 +30,8 @@ jobs:
       - name: Build HoverPop (Windows)
         run: dotnet build windows/HoverPop/HoverPop.csproj -c Release
 
-      - name: Run Windows UI Automation smoke test
-        run: dotnet run --project windows/HoverPop.SmokeTests/HoverPop.SmokeTests.csproj -c Release
+      - name: Run Windows UI Automation and clipboard smoke tests
+        run: dotnet run --project windows/HoverPop.SmokeTests/HoverPop.SmokeTests.csproj -c Release -- --clipboard
 
       - name: Publish self-contained win-x64 portable folder
         run: |
