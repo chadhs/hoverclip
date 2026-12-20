@@ -2,7 +2,9 @@
 
 # HoverPop
 
-Select text on your Mac to open links, search the web, cut, copy, or paste. [Customize the toolbar](#settings) to choose which actions appear, arrange them, and exclude apps.
+Select text to open links, search the web, cut, copy, or paste. [Customize the toolbar](#settings) to choose which actions appear, arrange them, and exclude apps.
+
+HoverPop has implementations for **macOS**, **Windows 11**, and **Omarchy Linux**. The screenshots and instructions below cover macOS.
 
 | Dark · Default order | Light · Copy moved before Cut |
 | --- | --- |
