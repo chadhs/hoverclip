@@ -44,7 +44,7 @@ PRs 1–3 are the shared prerequisite for new actions. Build the settings UI aga
 
 ## Release checks
 
-- Run `swift test` with full Xcode and `make` with the standalone Command Line Tools. Preserve the macOS 13 deployment target unless a separate support decision changes it.
+- Run `make test` with full Xcode and `make` with the standalone Command Line Tools. Preserve the macOS 13 deployment target unless a separate support decision changes it.
 - Record pass, unsupported or regression by app and OS for TextEdit plain and rich text, Safari, Chromium, Preview PDFs, VS Code and Terminal. Include password fields, revoked Accessibility permission, empty selections, long Unicode text, keyboard layouts and multiple displays. Use synthetic test content.
 - Compare selection-to-panel latency against the baseline on the same Mac. Separate the existing 80 ms delay from Accessibility and rendering time. Avoid adding network, script or disk waits to that path.
 - Verify passive selection never writes the clipboard, records text or sends data externally. Test an intervening clipboard change during every explicit paste workflow. Never restore over newer user content.
