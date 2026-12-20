@@ -44,6 +44,10 @@ public sealed record SelectionSnapshot(
 {
     // Terminals treat Ctrl+X as a shell key rather than Cut, so the toolbar omits Cut there.
     public bool IsTerminal { get; init; }
+
+    // The selection was found under the pointer rather than on the focused element's chain, so
+    // keyboard shortcuts would reach a different control. The toolbar omits Cut and Paste.
+    public bool SelectionOutsideFocus { get; init; }
 }
 
 public sealed record SelectionReadResult(

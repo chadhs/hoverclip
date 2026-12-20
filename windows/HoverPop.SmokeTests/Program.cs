@@ -421,6 +421,7 @@ internal static class Program
         UiaSelectionReader.SelectionProbe fromChild = UiaSelectionReader.Probe(
             embeddedButton, null, simulatedOwnPid, CancellationToken.None);
         if (fromChild.Status != SelectionReadStatus.Valid || fromChild.Text != "document" ||
+            !fromChild.OnFocusChain ||
             !SelectionValidation.RuntimeIdsMatch(documentRuntimeId, fromChild.RuntimeId))
         {
             throw new InvalidOperationException(
@@ -431,6 +432,7 @@ internal static class Program
         UiaSelectionReader.SelectionProbe fromPointer = UiaSelectionReader.Probe(
             outsideButton, documentElement, simulatedOwnPid, CancellationToken.None);
         if (fromPointer.Status != SelectionReadStatus.Valid || fromPointer.Text != "document" ||
+            fromPointer.OnFocusChain ||
             !SelectionValidation.RuntimeIdsMatch(documentRuntimeId, fromPointer.RuntimeId))
         {
             throw new InvalidOperationException(

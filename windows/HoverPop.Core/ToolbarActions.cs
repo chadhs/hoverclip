@@ -16,7 +16,8 @@ public static class ToolbarActions
         {
             HoverPopAction.OpenLink => links.Count > 0,
             HoverPopAction.Search => WebActions.Search(snapshot.Text) is not null,
-            HoverPopAction.Cut => !snapshot.IsTerminal,
+            HoverPopAction.Cut => !snapshot.IsTerminal && !snapshot.SelectionOutsideFocus,
+            HoverPopAction.Paste => !snapshot.SelectionOutsideFocus,
             _ => true
         }).ToArray(), links.Count);
 

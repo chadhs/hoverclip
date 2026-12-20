@@ -921,6 +921,10 @@ Run("Toolbar: default order hides Open link without links and Cut in terminals",
 
     var terminal = plain with { IsTerminal = true };
     AssertEqual("Search,Copy,Paste", string.Join(",", ToolbarActions.ForSelection(terminal, []).Actions));
+
+    var underPointer = plain with { SelectionOutsideFocus = true };
+    AssertEqual("Search,Copy", string.Join(",", ToolbarActions.ForSelection(underPointer, []).Actions),
+        "Shortcuts would reach the focused control, not the selection under the pointer");
 });
 
 Run("Selection policy: unknown password state fails closed only on controls that can be password boxes", () =>

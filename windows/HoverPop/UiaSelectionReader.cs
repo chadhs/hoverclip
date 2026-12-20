@@ -107,7 +107,7 @@ internal sealed class UiaSelectionReader : ISelectionReader
 
             SelectionReadResult result = ReadSelectionFromFocus(
                 focused,
-                TryGetElementFromPoint(anchorPoint),
+                TryGetElementFromPoint(anchorPoint, foregroundHwnd),
                 foregroundHwnd,
                 (int)foregroundPid,
                 _ownProcessId,
@@ -163,7 +163,7 @@ internal sealed class UiaSelectionReader : ISelectionReader
             return SelectionReadResult.Failed(probe.Status);
         }
 
-        return SelectionValidation.EvaluateSingleSelection(
+        SelectionReadResult result = SelectionValidation.EvaluateSingleSelection(
             sourceWindowHandle,
             sourceProcessId,
             ownProcessId,
@@ -173,6 +173,10 @@ internal sealed class UiaSelectionReader : ISelectionReader
             probe.RuntimeId,
             probe.Range is null ? null : TryCloneRange(probe.Range),
             anchorPoint);
+
+        return result.IsValid
+            ? SelectionReadResult.Success(result.Snapshot! with { SelectionOutsideFocus = !probe.OnFocusChain })
+            : result;
     }
 
     // The result of searching for the element that holds the selection.
@@ -182,7 +186,8 @@ internal sealed class UiaSelectionReader : ISelectionReader
         int[]? RuntimeId = null,
         int RangeCount = 0,
         string? Text = null,
-        TextPatternRange? Range = null);
+        TextPatternRange? Range = null,
+        bool OnFocusChain = true);
 
     // Most native controls expose TextPattern on the focused element itself. Chromium (Edge, Chrome,
     // WebView2 and Electron apps such as T3 Code) exposes it on the page document or the editable
@@ -210,7 +215,7 @@ internal sealed class UiaSelectionReader : ISelectionReader
         SelectionReadStatus fallback = SelectionReadStatus.Unsupported;
         var visited = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach (AutomationElement candidate in Candidates(focused, pointElement, focusedPid))
+        foreach ((AutomationElement candidate, bool onFocusChain) in Candidates(focused, pointElement, focusedPid))
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -225,8 +230,8 @@ internal sealed class UiaSelectionReader : ISelectionReader
                 continue;
             }
 
-            if (!candidate.TryGetCurrentPattern(TextPattern.Pattern, out object? patternObj) ||
-                patternObj is not TextPattern textPattern)
+            TextPattern? textPattern = TryGetTextPattern(candidate);
+            if (textPattern is null)
             {
                 continue;
             }
@@ -239,7 +244,23 @@ internal sealed class UiaSelectionReader : ISelectionReader
                 return new SelectionProbe(SelectionReadStatus.PasswordField, isPassword, runtimeId);
             }
 
-            TextPatternRange[]? ranges = textPattern.GetSelection();
+            TextPatternRange[]? ranges;
+            string? text = null;
+            try
+            {
+                ranges = textPattern.GetSelection();
+                if (ranges?.Length == 1)
+                {
+                    text = ranges[0].GetText(-1);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // A stale or misbehaving element shouldn't stop the search; revalidation still
+                // requires the same element, text and range before any action runs.
+                continue;
+            }
+
             int rangeCount = ranges?.Length ?? 0;
             if (rangeCount > 1)
             {
@@ -252,15 +273,13 @@ internal sealed class UiaSelectionReader : ISelectionReader
                 continue;
             }
 
-            TextPatternRange range = ranges![0];
-            string? text = range.GetText(-1);
             if (!SelectionValidation.IsUsableText(text))
             {
                 fallback = Prefer(fallback, SelectionReadStatus.BlankSelection);
                 continue;
             }
 
-            return new SelectionProbe(SelectionReadStatus.Valid, isPassword, runtimeId, 1, text, range);
+            return new SelectionProbe(SelectionReadStatus.Valid, isPassword, runtimeId, 1, text, ranges![0], onFocusChain);
         }
 
         return new SelectionProbe(fallback, focusedIsPassword);
@@ -269,23 +288,40 @@ internal sealed class UiaSelectionReader : ISelectionReader
     private static SelectionReadStatus Prefer(SelectionReadStatus current, SelectionReadStatus candidate) =>
         current == SelectionReadStatus.Unsupported ? candidate : current;
 
-    private const int MaxAncestorDepth = 12;
+    private static TextPattern? TryGetTextPattern(AutomationElement element)
+    {
+        try
+        {
+            return element.TryGetCurrentPattern(TextPattern.Pattern, out object? pattern)
+                ? pattern as TextPattern
+                : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
-    private static IEnumerable<AutomationElement> Candidates(
+    // Web pages nest deeply; the walk also stops at the process boundary.
+    private const int MaxAncestorDepth = 40;
+
+    // The flag says whether the element is on the focused element's chain. Keyboard shortcuts reach
+    // only that chain, so a selection found solely under the pointer doesn't offer Cut or Paste.
+    private static IEnumerable<(AutomationElement Element, bool OnFocusChain)> Candidates(
         AutomationElement focused,
         AutomationElement? pointElement,
         int processId)
     {
         foreach (AutomationElement element in SelfAndAncestors(focused, processId))
         {
-            yield return element;
+            yield return (element, true);
         }
 
         if (pointElement is not null && TryGetProcessId(pointElement) == processId)
         {
             foreach (AutomationElement element in SelfAndAncestors(pointElement, processId))
             {
-                yield return element;
+                yield return (element, false);
             }
         }
     }
@@ -317,11 +353,15 @@ internal sealed class UiaSelectionReader : ISelectionReader
         }
     }
 
-    private static AutomationElement? TryGetElementFromPoint(ScreenPoint point)
+    // Only consult the pointer when it is over the source window itself, not another window of the
+    // same app (Explorer, Edge and Outlook run several top-level windows in one process).
+    private static AutomationElement? TryGetElementFromPoint(ScreenPoint point, nint sourceWindowHandle)
     {
         try
         {
-            return AutomationElement.FromPoint(new System.Windows.Point(point.X, point.Y));
+            return NativeMethods.GetRootWindowAtPoint(point) == sourceWindowHandle
+                ? AutomationElement.FromPoint(new System.Windows.Point(point.X, point.Y))
+                : null;
         }
         catch
         {
@@ -374,9 +414,14 @@ internal sealed class UiaSelectionReader : ISelectionReader
 
             SelectionProbe probe = Probe(
                 focused,
-                TryGetElementFromPoint(snapshot.AnchorPoint),
+                TryGetElementFromPoint(snapshot.AnchorPoint, foregroundHwnd),
                 _ownProcessId,
                 cancellationToken);
+
+            if (probe.Status == SelectionReadStatus.Valid && !probe.OnFocusChain && !snapshot.SelectionOutsideFocus)
+            {
+                return RevalidationResult.Invalid("Selection is no longer on the focused element.");
+            }
 
             if (probe.Status == SelectionReadStatus.OwnWindow)
             {
