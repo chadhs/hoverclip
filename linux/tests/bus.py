@@ -1,0 +1,157 @@
+"""Run the production executable against a private, synthetic AT-SPI tree."""
+import os
+import subprocess
+import threading
+
+import dbus
+import dbus.service
+from dbus.mainloop.glib import DBusGMainLoop
+from gi.repository import GLib
+from wayland import test_copy
+
+A = "org.a11y.atspi.Accessible"
+C = "org.a11y.atspi.Component"
+T = "org.a11y.atspi.Text"
+ROOT = "/org/a11y/atspi/accessible/root"
+
+
+class Fixture(dbus.service.Object):
+    # All objects belong to this unique bus owner. No live registry is used.
+    role = "text"
+    reads = 0
+    document = False
+    split = False
+    multiple = False
+    selections = 1
+    state = (1 << 25) | 2
+
+    @dbus.service.method("org.a11y.Bus", out_signature="s")
+    def GetAddress(self):
+        return address
+
+    @dbus.service.method(A, out_signature="a(so)", path_keyword="path")
+    def GetChildren(self, path):
+        if path == ROOT:
+            return [(":1.999999", "/dead"), (name, "/app")]
+        return [(name, "/window"), (name, "/other")] if Fixture.multiple else [(name, "/window")]
+
+    @dbus.service.method("org.freedesktop.DBus.Properties", in_signature="ss", out_signature="v", path_keyword="path")
+    def Get(self, interface, key, path):
+        if key == "ToolkitName":
+            return "chromium"
+        assert key == "Parent"
+        parent = "/doc" if path == "/entry" and Fixture.document else "/window"
+        return dbus.Struct((name, dbus.ObjectPath(parent)), signature="so")
+
+    @dbus.service.method("org.a11y.atspi.Document", out_signature="a((so)i(so)ib)")
+    def GetTextSelections(self):
+        anchor = "/sibling" if Fixture.split else "/entry"
+        return [((name, anchor), 5, (name, "/entry"), 11, False)]
+
+    @dbus.service.method(A, out_signature="au")
+    def GetState(self):
+        return [Fixture.state, 0]
+
+    @dbus.service.method(A, out_signature="s", path_keyword="path")
+    def GetRoleName(self, path):
+        if path == "/doc":
+            return "document text"
+        return "frame" if path == "/window" else Fixture.role
+
+    @dbus.service.method(A, out_signature="a{ss}")
+    def GetAttributes(self):
+        return {}
+
+    @dbus.service.method(A, out_signature="as")
+    def GetInterfaces(self):
+        return [A, C, T]
+
+    @dbus.service.method(C, in_signature="iiu", out_signature="(so)")
+    def GetAccessibleAtPoint(self, x, y, coords):
+        assert (x, y, coords) == (512, 384, 1)
+        return name, "/entry"
+
+    @dbus.service.method(C, in_signature="u", out_signature="(iiii)")
+    def GetExtents(self, coords):
+        return 290, 220, 100, 50
+
+    @dbus.service.method(T, out_signature="i", path_keyword="path")
+    def GetNSelections(self, path):
+        if path == "/doc":
+            return 0
+        return Fixture.selections
+
+    @dbus.service.method(T, in_signature="i", out_signature="ii")
+    def GetSelection(self, index):
+        return 5, 11
+
+    @dbus.service.method(T, in_signature="iiu", out_signature="i")
+    def GetOffsetAtPoint(self, x, y, coords):
+        assert (x, y, coords) == (320, 240, 1)
+        return 6
+
+    @dbus.service.method(T, in_signature="ii", out_signature="s")
+    def GetText(self, start, end):
+        assert (start, end) == (5, 11)
+        Fixture.reads += 1
+        return "sample"
+
+    @dbus.service.method(T, in_signature="iiu", out_signature="iiii")
+    def GetRangeExtents(self, start, end, coords):
+        return 300, 230, 64, 20
+
+
+DBusGMainLoop(set_as_default=True)
+with subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--print-address"],
+                      stdout=subprocess.PIPE, text=True) as daemon:
+    try:
+        address = daemon.stdout.readline().strip()
+        assert address
+        bus = dbus.bus.BusConnection(address)
+        name = bus.get_unique_name()
+        bus.request_name("org.a11y.Bus")
+        bus.request_name("org.a11y.atspi.Registry")
+        objects = [Fixture(bus, p) for p in ("/org/a11y/bus", ROOT, "/app", "/window", "/other", "/entry", "/doc")]
+        loop = GLib.MainLoop()
+        threading.Thread(target=loop.run, daemon=True).start()
+        command = ["helper/target/release/hoverpop-helper", str(os.getpid()), "1.6", "0",
+                   "-2400", "38", "-2080", "278", "-2080", "278"]
+        env = {"DBUS_SESSION_BUS_ADDRESS": address}
+        with subprocess.Popen(command, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True) as child:
+            assert child.stdout.readline() == "eligible -2100 268 64 20\n"
+            # Simulate a role change with the popup still open.
+            Fixture.role = "password text"
+            assert child.wait(timeout=2) == 1
+            assert child.stdout.read() == "dismiss\n"
+            assert not child.stderr.read()
+        result = subprocess.run(command, env=env, input="", capture_output=True, text=True, timeout=2)
+        assert result.returncode == 1 and result.stdout == "dismiss\n" and not result.stderr
+        assert Fixture.reads == 1
+        Fixture.role = "text"
+        for prop, bad in [("multiple", True), ("selections", 2), ("state", 2),
+                          ("state", Fixture.state | (1 << 6)), ("state", Fixture.state | (1 << 27))]:
+            old = getattr(Fixture, prop)
+            setattr(Fixture, prop, bad)
+            result = subprocess.run(command, env=env, input="", capture_output=True, text=True, timeout=2)
+            assert result.returncode == 1 and result.stdout == "dismiss\n" and Fixture.reads == 1
+            setattr(Fixture, prop, old)
+        wrong_pid = [command[0], str(os.getpid()+1), *command[2:]]
+        result = subprocess.run(wrong_pid, env=env, input="", capture_output=True, text=True, timeout=2)
+        assert result.returncode == 1 and result.stdout == "dismiss\n" and Fixture.reads == 1
+        extension = command.copy()
+        extension[3] = "1"
+        Fixture.document = True
+        Fixture.role = "paragraph"
+        Fixture.split = True
+        result = subprocess.run(extension, env=env, input="", capture_output=True, text=True, timeout=2)
+        assert result.stdout == "dismiss\n" and Fixture.reads == 1
+        Fixture.split = False
+        test_copy(extension, env)
+        Fixture.document = False
+        Fixture.role = "text"
+        for mode in ("cancel", "timeout", "finished", "rapid", "success"):
+            test_copy(command, env, mode)
+        print("isolated AT-SPI and selection change tests passed")
+    finally:
+        daemon.terminate()

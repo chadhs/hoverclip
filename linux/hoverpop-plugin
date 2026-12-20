@@ -1,0 +1,36 @@
+#!/bin/bash
+# Install only the manifest-rooted payload. Never enable, disable or edit a bar.
+set -euo pipefail
+id=io.github.chadhs.hoverpop
+target="${HOME:?}/.config/omarchy/plugins/$id"
+payload=${2:-/usr/share/hoverpop/$id}
+marker=.hoverpop-local
+files=(BarWidget.qml CopyButton.qml Popup.qml Service.qml Placement.js engine.lua
+       hoverpop-helper i18n/en.json manifest.json)
+
+if [[ -L $target || -L $target/i18n || ( -e $target && ! -f $target/$marker ) ]]; then
+    echo "Refusing to modify an unmanaged or linked plugin at $target" >&2
+    exit 1
+fi
+case ${1:-} in
+    install)
+        omarchy plugin validate "$payload"
+        [[ $(jq -r .id "$payload/manifest.json") == "$id" && -x $payload/hoverpop-helper ]]
+        mkdir -p "$target/i18n"
+        touch "$target/$marker"
+        # Publish the manifest last. Replace the executable without truncating
+        # an inode that might still be serving an earlier Copy.
+        for file in "${files[@]}"; do
+            mode=644
+            if [[ $file == hoverpop-helper ]]; then mode=755; fi
+            install -m "$mode" -T "$payload/$file" "$target/$file"
+        done
+        ;;
+    uninstall)
+        [[ -d $target ]] || exit 0
+        for file in "${files[@]}"; do rm -f -- "$target/$file"; done
+        rm -f -- "$target/$marker"
+        rmdir --ignore-fail-on-non-empty "$target/i18n" "$target"
+        ;;
+    *) echo "Usage: hoverpop-plugin install|uninstall" >&2; exit 2 ;;
+esac
