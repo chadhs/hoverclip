@@ -4,9 +4,9 @@ using HoverPop.Core;
 
 namespace HoverPop;
 
-public partial class CopyPopupWindow : Window, IPopupView
+public partial class ToolbarPopupWindow : Window, IPopupView
 {
-    private const double FallbackWidthDip = 88;
+    private const double FallbackWidthDip = 240;
     private const double FallbackHeightDip = 44;
 
     private sealed class BoundsSnapshot(ScreenRect bounds)
@@ -20,10 +20,10 @@ public partial class CopyPopupWindow : Window, IPopupView
     private long _visibilityVersion;
     private BoundsSnapshot? _cachedButtonBounds;
 
-    public CopyPopupWindow()
+    public ToolbarPopupWindow()
     {
         InitializeComponent();
-        CopyButton.SizeChanged += (_, _) =>
+        Toolbar.SizeChanged += (_, _) =>
         {
             if (Visibility == Visibility.Visible)
             {
@@ -32,11 +32,11 @@ public partial class CopyPopupWindow : Window, IPopupView
         };
     }
 
-    public event Action? CopyRequested;
+    public event Action<HoverPopAction>? ActionRequested;
 
     bool IPopupView.IsVisible => CheckVisible();
 
-    // Lock-free cached physical screen bounds of CopyButton only (excluding transparent window margin).
+    // Lock-free cached physical screen bounds of the visible toolbar only (excluding transparent window margin).
     public ScreenRect? BoundsPhysical => Volatile.Read(ref _cachedButtonBounds)?.Bounds;
 
     internal nint GetClipboardOwnerHandle()
@@ -97,7 +97,7 @@ public partial class CopyPopupWindow : Window, IPopupView
         return 0;
     }
 
-    public void ShowAt(ScreenPoint anchorPoint)
+    public void ShowAt(ScreenPoint anchorPoint, ToolbarModel toolbar)
     {
         if (!Dispatcher.CheckAccess())
         {
@@ -106,12 +106,13 @@ public partial class CopyPopupWindow : Window, IPopupView
             {
                 if (Interlocked.Read(ref _visibilityVersion) == version)
                 {
-                    ShowAt(anchorPoint);
+                    ShowAt(anchorPoint, toolbar);
                 }
             });
             return;
         }
 
+        ApplyToolbar(toolbar);
         MonitorWorkArea monitor = NativeMethods.GetMonitorWorkAreaForPoint(anchorPoint);
 
         if (!_hasShownOnce)
@@ -120,9 +121,10 @@ public partial class CopyPopupWindow : Window, IPopupView
             UpdateLayout();
             _hasShownOnce = true;
         }
-        else if (Visibility != Visibility.Visible)
+        else
         {
             Visibility = Visibility.Visible;
+            // Measure again because the set of visible buttons may have changed.
             UpdateLayout();
         }
 
@@ -174,9 +176,30 @@ public partial class CopyPopupWindow : Window, IPopupView
         }
     }
 
+    private void ApplyToolbar(ToolbarModel toolbar)
+    {
+        foreach ((HoverPopAction action, System.Windows.Controls.Button button) in Buttons())
+        {
+            button.Visibility = toolbar.Actions.Contains(action) ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        string linkLabel = ToolbarActions.Label(HoverPopAction.OpenLink, toolbar.LinkCount);
+        OpenLinkButton.ToolTip = linkLabel;
+        System.Windows.Automation.AutomationProperties.SetName(OpenLinkButton, linkLabel);
+    }
+
+    private IEnumerable<(HoverPopAction, System.Windows.Controls.Button)> Buttons()
+    {
+        yield return (HoverPopAction.OpenLink, OpenLinkButton);
+        yield return (HoverPopAction.Search, SearchButton);
+        yield return (HoverPopAction.Cut, CutButton);
+        yield return (HoverPopAction.Copy, CopyButton);
+        yield return (HoverPopAction.Paste, PasteButton);
+    }
+
     private void RefreshCachedButtonBounds()
     {
-        if (Visibility != Visibility.Visible || CopyButton.ActualWidth <= 0 || CopyButton.ActualHeight <= 0)
+        if (Visibility != Visibility.Visible || Toolbar.ActualWidth <= 0 || Toolbar.ActualHeight <= 0)
         {
             ClearCachedButtonBounds();
             return;
@@ -184,9 +207,9 @@ public partial class CopyPopupWindow : Window, IPopupView
 
         try
         {
-            System.Windows.Point topLeft = CopyButton.PointToScreen(new System.Windows.Point(0, 0));
-            System.Windows.Point bottomRight = CopyButton.PointToScreen(
-                new System.Windows.Point(CopyButton.ActualWidth, CopyButton.ActualHeight));
+            System.Windows.Point topLeft = Toolbar.PointToScreen(new System.Windows.Point(0, 0));
+            System.Windows.Point bottomRight = Toolbar.PointToScreen(
+                new System.Windows.Point(Toolbar.ActualWidth, Toolbar.ActualHeight));
 
             int left = (int)Math.Round(topLeft.X, MidpointRounding.AwayFromZero);
             int top = (int)Math.Round(topLeft.Y, MidpointRounding.AwayFromZero);
@@ -220,8 +243,11 @@ public partial class CopyPopupWindow : Window, IPopupView
         return Visibility == Visibility.Visible;
     }
 
-    private void OnCopyClick(object sender, RoutedEventArgs e)
+    private void OnActionClick(object sender, RoutedEventArgs e)
     {
-        CopyRequested?.Invoke();
+        if (sender is FrameworkElement { Tag: string tag } && Enum.TryParse(tag, out HoverPopAction action))
+        {
+            ActionRequested?.Invoke(action);
+        }
     }
 }

@@ -666,7 +666,7 @@ await RunAsync("Controller: dismissal, focus loss, new gesture, and shutdown can
         using var controller = new HoverPopController(reader, clipboard, popup, () => 100, new ImmediateDelayScheduler());
 
         await controller.TriggerSelectionReadAsync(new ScreenPoint(100, 100));
-        Task<CopyAttemptResult> copyTask = controller.ExecuteExplicitCopyAsync();
+        Task<ActionResult> copyTask = controller.ExecuteExplicitCopyAsync();
         await revalidateStarted.Task.WaitAsync(TimeSpan.FromSeconds(1));
 
         switch (trigger)
@@ -688,7 +688,7 @@ await RunAsync("Controller: dismissal, focus loss, new gesture, and shutdown can
         Task completed = await Task.WhenAny(revalidateCancelled.Task, Task.Delay(250));
         Assert(completed == revalidateCancelled.Task, $"Revalidation must be cancelled on {trigger}");
 
-        CopyAttemptResult copyResult = await copyTask;
+        ActionResult copyResult = await copyTask;
         Assert(!copyResult.Succeeded, $"Copy must fail on {trigger}");
         AssertEqual(0, clipboard.Writes.Count, $"Clipboard must stay untouched on {trigger}");
     }
@@ -716,20 +716,20 @@ await RunAsync("Controller: dismissal, focus loss, new gesture, and shutdown can
                 writeCancelled.TrySetResult();
                 throw;
             }
-            return CopyAttemptResult.Success();
+            return ActionResult.Success();
         }
     };
     var popup2 = new FakePopupView();
     using var controller2 = new HoverPopController(reader2, clipboard2, popup2, () => 100, new ImmediateDelayScheduler());
 
     await controller2.TriggerSelectionReadAsync(new ScreenPoint(100, 100));
-    Task<CopyAttemptResult> copyTask2 = controller2.ExecuteExplicitCopyAsync();
+    Task<ActionResult> copyTask2 = controller2.ExecuteExplicitCopyAsync();
     await writeStarted.Task.WaitAsync(TimeSpan.FromSeconds(1));
 
     controller2.OnForegroundWindowChanged(999);
     Task writeWait = await Task.WhenAny(writeCancelled.Task, Task.Delay(250));
     Assert(writeWait == writeCancelled.Task, "In-flight clipboard write must be cancelled on focus loss");
-    CopyAttemptResult copyResult2 = await copyTask2;
+    ActionResult copyResult2 = await copyTask2;
     Assert(!copyResult2.Succeeded, "Cancelled clipboard write must not succeed");
 });
 
@@ -855,10 +855,239 @@ await RunAsync("Controller: checks foreground right before clipboard write", asy
     using var controller = new HoverPopController(reader, clipboard, popup, () => currentForeground, new ImmediateDelayScheduler());
 
     await controller.TriggerSelectionReadAsync(new ScreenPoint(100, 100));
-    CopyAttemptResult result = await controller.ExecuteExplicitCopyAsync();
+    ActionResult result = await controller.ExecuteExplicitCopyAsync();
 
     Assert(!result.Succeeded, "Copy must fail closed if foreground changed before clipboard write");
     AssertEqual(0, clipboard.Writes.Count, "Clipboard must not be written after foreground switch");
+});
+
+// --- Web action tests (shared fixture with the macOS app) ---
+
+Run("WebActions: first link matches every case in the shared macOS links.json fixture", () =>
+{
+    string fixturePath = Path.Combine(AppContext.BaseDirectory, "links.json");
+    using var fixture = System.Text.Json.JsonDocument.Parse(File.ReadAllText(fixturePath));
+    int cases = 0;
+    foreach (var pair in fixture.RootElement.EnumerateArray())
+    {
+        string text = pair[0].GetString()!;
+        string? expected = pair[1].ValueKind == System.Text.Json.JsonValueKind.Null ? null : pair[1].GetString();
+        AssertEqual(expected, WebActions.Links(text).FirstOrDefault(), $"Links({System.Text.Json.JsonSerializer.Serialize(text)})");
+        cases++;
+    }
+
+    Assert(cases >= 60, $"Expected the full fixture, read {cases} cases");
+});
+
+Run("WebActions: links keep selection order and drop duplicates", () =>
+{
+    var links = WebActions.Links("b.example.org a.example.org\nb.example.org https://c.example.org/x");
+    AssertEqual("https://b.example.org|https://a.example.org|https://c.example.org/x", string.Join("|", links));
+    Assert(!WebActions.RequiresConfirmation(5), "Five links open without confirmation");
+    Assert(WebActions.RequiresConfirmation(6), "Six links require confirmation");
+});
+
+Run("WebActions: search encodes one Google query like the macOS app", () =>
+{
+    AssertEqual(
+        "https://www.google.com/search?q=C%2B%2B%20%26%20%E7%8C%AB%20%2F%20%231%20%3D%2010%25%3F",
+        WebActions.Search("  C++ & 猫 / #1 = 10%?\n"));
+    AssertEqual(null, WebActions.Search("  \n"));
+});
+
+Run("WebActions: only absolute HTTP and HTTPS addresses reach the shell", () =>
+{
+    Assert(WebActions.IsWebUrl("https://example.org/a"), "HTTPS is allowed");
+    Assert(WebActions.IsWebUrl("http://[::1]:8080/"), "HTTP IPv6 is allowed");
+    foreach (string unsafeUrl in new[] { "file:///C:/Windows/notepad.exe", "C:\\Windows\\notepad.exe", "calc", "javascript:alert(1)", "mailto:a@b.org", "https://user@example.org" })
+    {
+        Assert(!WebActions.IsWebUrl(unsafeUrl), $"{unsafeUrl} must be rejected");
+    }
+});
+
+// --- Toolbar and selection policy tests ---
+
+Run("Toolbar: default order hides Open link without links and Cut in terminals", () =>
+{
+    var plain = new SelectionSnapshot(1, 2, [1], "plain words", null, new ScreenPoint(0, 0));
+    AssertEqual("Search,Cut,Copy,Paste", string.Join(",", ToolbarActions.ForSelection(plain, WebActions.Links(plain.Text)).Actions));
+
+    var withLinks = plain with { Text = "see example.org and example.net" };
+    var linkToolbar = ToolbarActions.ForSelection(withLinks, WebActions.Links(withLinks.Text));
+    AssertEqual("OpenLink,Search,Cut,Copy,Paste", string.Join(",", linkToolbar.Actions));
+    AssertEqual(2, linkToolbar.LinkCount);
+    AssertEqual("Open 2 links", ToolbarActions.Label(HoverPopAction.OpenLink, 2));
+    AssertEqual("Open link", ToolbarActions.Label(HoverPopAction.OpenLink, 1));
+
+    var terminal = plain with { IsTerminal = true };
+    AssertEqual("Search,Copy,Paste", string.Join(",", ToolbarActions.ForSelection(terminal, []).Actions));
+
+    var underPointer = plain with { SelectionOutsideFocus = true };
+    AssertEqual("Search,Copy", string.Join(",", ToolbarActions.ForSelection(underPointer, []).Actions),
+        "Shortcuts would reach the focused control, not the selection under the pointer");
+});
+
+Run("Selection policy: unknown password state fails closed only on controls that can be password boxes", () =>
+{
+    AssertEqual<bool?>(true, SelectionValidation.EffectivePasswordState(true, mayBePasswordControl: false));
+    AssertEqual<bool?>(false, SelectionValidation.EffectivePasswordState(false, mayBePasswordControl: true));
+    AssertEqual<bool?>(null, SelectionValidation.EffectivePasswordState(null, mayBePasswordControl: true));
+    AssertEqual<bool?>(false, SelectionValidation.EffectivePasswordState(null, mayBePasswordControl: false));
+
+    AssertEqual<bool?>(false, SelectionValidation.CombinePasswordStates(false, false));
+    AssertEqual<bool?>(true, SelectionValidation.CombinePasswordStates(false, true));
+    AssertEqual<bool?>(null, SelectionValidation.CombinePasswordStates(null, false));
+    AssertEqual<bool?>(true, SelectionValidation.CombinePasswordStates(null, true));
+});
+
+Run("Selection policy: retry only reads that may be waiting on the accessibility tree", () =>
+{
+    foreach (var status in new[] { SelectionReadStatus.NoSelection, SelectionReadStatus.BlankSelection, SelectionReadStatus.Unsupported, SelectionReadStatus.Unavailable })
+    {
+        Assert(SelectionValidation.IsRetryable(status), $"{status} should retry");
+    }
+
+    foreach (var status in new[] { SelectionReadStatus.Valid, SelectionReadStatus.PasswordField, SelectionReadStatus.OwnWindow, SelectionReadStatus.MultipleRanges })
+    {
+        Assert(!SelectionValidation.IsRetryable(status), $"{status} must not retry");
+    }
+
+    Assert(SelectionValidation.IsTerminalWindowClass("CASCADIA_HOSTING_WINDOW_CLASS"), "Windows Terminal");
+    Assert(SelectionValidation.IsTerminalWindowClass("ConsoleWindowClass"), "Console host");
+    Assert(!SelectionValidation.IsTerminalWindowClass("Chrome_WidgetWin_1"), "Chromium is not a terminal");
+    Assert(!SelectionValidation.IsTerminalWindowClass(null), "Unknown class is not a terminal");
+});
+
+// --- Controller tests for Chromium read retries and toolbar actions ---
+
+await RunAsync("Controller: retries a late Chromium selection until the accessibility tree reports it", async () =>
+{
+    int reads = 0;
+    var reader = new FakeSelectionReader
+    {
+        ReadHandler = (pt, _) => Task.FromResult(++reads switch
+        {
+            1 => SelectionReadResult.Failed(SelectionReadStatus.Unsupported),
+            2 => SelectionReadResult.Failed(SelectionReadStatus.NoSelection),
+            _ => SelectionReadResult.Success(new SelectionSnapshot(100, 500, [3], "late selection", null, pt))
+        })
+    };
+    var popup = new FakePopupView();
+    using var controller = new HoverPopController(reader, new FakeClipboardWriter(), popup, () => 100, new ImmediateDelayScheduler());
+
+    await controller.TriggerSelectionReadAsync(new ScreenPoint(5, 5));
+
+    AssertEqual(3, reads, "Read attempts");
+    Assert(popup.IsVisible, "Popup should appear once the selection is readable");
+    AssertEqual("late selection", controller.ActiveSnapshot?.Text);
+});
+
+await RunAsync("Controller: does not retry password, own-window, or multi-range reads and stops retrying after focus loss", async () =>
+{
+    int reads = 0;
+    var reader = new FakeSelectionReader
+    {
+        ReadHandler = (_, _) => { reads++; return Task.FromResult(SelectionReadResult.Failed(SelectionReadStatus.PasswordField)); }
+    };
+    var popup = new FakePopupView();
+    using var controller = new HoverPopController(reader, new FakeClipboardWriter(), popup, () => 100, new ImmediateDelayScheduler());
+    await controller.TriggerSelectionReadAsync(new ScreenPoint(5, 5));
+    AssertEqual(1, reads, "Password reads must not retry");
+    Assert(!popup.IsVisible, "Password selection must not show popup");
+
+    nint foreground = 100;
+    int focusReads = 0;
+    var focusReader = new FakeSelectionReader
+    {
+        ReadHandler = (_, _) =>
+        {
+            focusReads++;
+            foreground = 200;
+            return Task.FromResult(SelectionReadResult.Failed(SelectionReadStatus.NoSelection));
+        }
+    };
+    var focusPopup = new FakePopupView();
+    using var focusController = new HoverPopController(focusReader, new FakeClipboardWriter(), focusPopup, () => foreground, new ImmediateDelayScheduler());
+    await focusController.TriggerSelectionReadAsync(new ScreenPoint(5, 5), 100);
+    AssertEqual(1, focusReads, "Retries must stop when the source window loses focus");
+    Assert(!focusPopup.IsVisible, "Popup must stay hidden after focus loss");
+
+    int allFailReads = 0;
+    var neverReader = new FakeSelectionReader
+    {
+        ReadHandler = (_, _) => { allFailReads++; return Task.FromResult(SelectionReadResult.Failed(SelectionReadStatus.NoSelection)); }
+    };
+    using var neverController = new HoverPopController(neverReader, new FakeClipboardWriter(), new FakePopupView(), () => 100, new ImmediateDelayScheduler());
+    await neverController.TriggerSelectionReadAsync(new ScreenPoint(5, 5));
+    AssertEqual(1 + HoverPopController.DefaultReadRetryDelays.Count, allFailReads, "Retries are bounded");
+});
+
+await RunAsync("Controller: toolbar shows link, search, and editing actions and dispatches each after revalidation", async () =>
+{
+    var reader = new FakeSelectionReader
+    {
+        ReadHandler = (pt, _) => Task.FromResult(SelectionReadResult.Success(
+            new SelectionSnapshot(100, 500, [7], "read example.org and https://example.net/a", "range", pt)))
+    };
+    var clipboard = new FakeClipboardWriter();
+    var shortcuts = new FakeShortcutSender();
+    var launcher = new FakeUrlLauncher();
+    var popup = new FakePopupView();
+    using var controller = new HoverPopController(
+        reader, clipboard, popup, () => 100, new ImmediateDelayScheduler(),
+        shortcutSender: shortcuts, urlLauncher: launcher);
+
+    await controller.TriggerSelectionReadAsync(new ScreenPoint(10, 10));
+    AssertEqual("OpenLink,Search,Cut,Copy,Paste", string.Join(",", popup.LastToolbar!.Actions));
+    AssertEqual(2, popup.LastToolbar.LinkCount);
+
+    Assert((await controller.ExecuteActionAsync(HoverPopAction.OpenLink)).Succeeded, "Open link should succeed");
+    AssertEqual("https://example.org|https://example.net/a", string.Join("|", launcher.Opened[0]));
+    Assert(!popup.IsVisible, "Popup hides after an action");
+    Assert(!(await controller.ExecuteActionAsync(HoverPopAction.Search)).Succeeded, "An action runs at most once per selection");
+
+    await controller.TriggerSelectionReadAsync(new ScreenPoint(10, 10));
+    Assert((await controller.ExecuteActionAsync(HoverPopAction.Search)).Succeeded, "Search should succeed");
+    AssertEqual("https://www.google.com/search?q=read%20example%2Eorg%20and%20https%3A%2F%2Fexample%2Enet%2Fa", launcher.Opened[1].Single());
+
+    await controller.TriggerSelectionReadAsync(new ScreenPoint(10, 10));
+    Assert((await controller.ExecuteActionAsync(HoverPopAction.Cut)).Succeeded, "Cut should succeed");
+    await controller.TriggerSelectionReadAsync(new ScreenPoint(10, 10));
+    Assert((await controller.ExecuteActionAsync(HoverPopAction.Paste)).Succeeded, "Paste should succeed");
+    AssertEqual("Cut,Paste", string.Join(",", shortcuts.Sent));
+    AssertEqual(0, clipboard.AttemptCount, "Only Copy writes the clipboard directly");
+});
+
+await RunAsync("Controller: stale selections and unavailable actions never send shortcuts or open URLs", async () =>
+{
+    bool valid = false;
+    var reader = new FakeSelectionReader
+    {
+        ReadHandler = (pt, _) => Task.FromResult(SelectionReadResult.Success(
+            new SelectionSnapshot(100, 500, [7], "example.org", "range", pt) { IsTerminal = true })),
+        RevalidateHandler = (_, _) => Task.FromResult(valid ? RevalidationResult.Valid() : RevalidationResult.Invalid("Selected text changed."))
+    };
+    var shortcuts = new FakeShortcutSender();
+    var launcher = new FakeUrlLauncher();
+    var popup = new FakePopupView();
+    using var controller = new HoverPopController(
+        reader, new FakeClipboardWriter(), popup, () => 100, new ImmediateDelayScheduler(),
+        shortcutSender: shortcuts, urlLauncher: launcher);
+
+    await controller.TriggerSelectionReadAsync(new ScreenPoint(10, 10));
+    AssertEqual("OpenLink,Search,Copy,Paste", string.Join(",", popup.LastToolbar!.Actions), "Terminal toolbar");
+    var cut = await controller.ExecuteActionAsync(HoverPopAction.Cut);
+    Assert(!cut.Succeeded, "Cut is not offered in terminals");
+    Assert(popup.IsVisible, "An unavailable action leaves the toolbar in place");
+
+    foreach (var action in new[] { HoverPopAction.Paste, HoverPopAction.OpenLink, HoverPopAction.Search })
+    {
+        await controller.TriggerSelectionReadAsync(new ScreenPoint(10, 10));
+        Assert(!(await controller.ExecuteActionAsync(action)).Succeeded, $"{action} must fail closed after revalidation fails");
+    }
+
+    AssertEqual(0, shortcuts.Sent.Count, "No shortcut after failed revalidation");
+    AssertEqual(0, launcher.Opened.Count, "No URL after failed revalidation");
 });
 
 Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");
@@ -887,9 +1116,9 @@ sealed class FakeClipboardWriter : IClipboardWriter
     public List<string> Writes { get; } = [];
     public int AttemptCount { get; private set; }
     public bool ShouldFail { get; set; }
-    public Func<string, CancellationToken, Task<CopyAttemptResult>>? WriteHandler { get; set; }
+    public Func<string, CancellationToken, Task<ActionResult>>? WriteHandler { get; set; }
 
-    public Task<CopyAttemptResult> WritePlainTextAsync(
+    public Task<ActionResult> WritePlainTextAsync(
         string text,
         nint expectedForegroundWindow,
         CancellationToken cancellationToken)
@@ -903,11 +1132,11 @@ sealed class FakeClipboardWriter : IClipboardWriter
 
         if (ShouldFail)
         {
-            return Task.FromResult(CopyAttemptResult.Failure("Clipboard is busy."));
+            return Task.FromResult(ActionResult.Failure("Clipboard is busy."));
         }
 
         Writes.Add(text);
-        return Task.FromResult(CopyAttemptResult.Success());
+        return Task.FromResult(ActionResult.Success());
     }
 }
 
@@ -916,18 +1145,45 @@ sealed class FakePopupView : IPopupView
     public bool IsVisible { get; private set; }
     public ScreenRect? BoundsPhysical => IsVisible ? new ScreenRect(0, 0, 80, 32) : null;
     public ScreenPoint LastShownAnchor { get; private set; }
+    public ToolbarModel? LastToolbar { get; private set; }
     public Action? OnShowAt { get; set; }
 
-    public void ShowAt(ScreenPoint anchorPoint)
+    public void ShowAt(ScreenPoint anchorPoint, ToolbarModel toolbar)
     {
         OnShowAt?.Invoke();
         IsVisible = true;
         LastShownAnchor = anchorPoint;
+        LastToolbar = toolbar;
     }
 
     public void Hide()
     {
         IsVisible = false;
+    }
+}
+
+sealed class FakeShortcutSender : IShortcutSender
+{
+    public List<HoverPopAction> Sent { get; } = [];
+
+    public Task<ActionResult> SendAsync(
+        HoverPopAction action,
+        nint expectedForegroundWindow,
+        CancellationToken cancellationToken)
+    {
+        Sent.Add(action);
+        return Task.FromResult(ActionResult.Success());
+    }
+}
+
+sealed class FakeUrlLauncher : IUrlLauncher
+{
+    public List<IReadOnlyList<string>> Opened { get; } = [];
+
+    public Task<ActionResult> OpenAsync(IReadOnlyList<string> urls, CancellationToken cancellationToken)
+    {
+        Opened.Add(urls);
+        return Task.FromResult(ActionResult.Success());
     }
 }
 

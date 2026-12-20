@@ -12,4 +12,9 @@
     <ProjectReference Include="..\HoverPop.Core\HoverPop.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Share the macOS link fixtures so both apps detect the same addresses. -->
+    <None Include="..\..\macos\Tests\HoverPopTests\links.json" Link="links.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

@@ -9,7 +9,7 @@ public partial class App : System.Windows.Application
 
     private Mutex? _singleInstanceMutex;
     private SelectionGestureTracker? _gestureTracker;
-    private CopyPopupWindow? _popupWindow;
+    private ToolbarPopupWindow? _popupWindow;
     private HoverPopController? _controller;
     private LowLevelMouseHook? _mouseHook;
     private ForegroundWindowHook? _foregroundHook;
@@ -43,15 +43,21 @@ public partial class App : System.Windows.Application
                 NativeMethods.GetSystemMetrics(NativeMethods.SM_CYDOUBLECLK)));
 
         _gestureTracker = new SelectionGestureTracker(dragThresholdPx, doubleClickTimeMs, doubleClickDistancePx);
-        _popupWindow = new CopyPopupWindow();
-        _popupWindow.CopyRequested += OnCopyRequested;
+        _popupWindow = new ToolbarPopupWindow();
+        _popupWindow.ActionRequested += OnActionRequested;
 
         var reader = new UiaSelectionReader();
         var clipboardWriter = new StaClipboardWriter(
             Dispatcher,
             _popupWindow.GetClipboardOwnerHandle,
             NativeMethods.GetForegroundWindow);
-        _controller = new HoverPopController(reader, clipboardWriter, _popupWindow, NativeMethods.GetForegroundWindow);
+        _controller = new HoverPopController(
+            reader,
+            clipboardWriter,
+            _popupWindow,
+            NativeMethods.GetForegroundWindow,
+            shortcutSender: new KeyboardShortcutSender(NativeMethods.GetForegroundWindow),
+            urlLauncher: new ShellUrlLauncher(Dispatcher));
 
         _mouseHook = new LowLevelMouseHook(
             Dispatcher,
@@ -142,14 +148,14 @@ public partial class App : System.Windows.Application
         }
     }
 
-    private void OnCopyRequested()
+    private void OnActionRequested(HoverPopAction action)
     {
         if (_controller is null)
         {
             return;
         }
 
-        _ = _controller.ExecuteExplicitCopyAsync();
+        _ = _controller.ExecuteActionAsync(action);
     }
 
     private void RequestQuit()
@@ -184,7 +190,7 @@ public partial class App : System.Windows.Application
 
         if (_popupWindow is not null)
         {
-            _popupWindow.CopyRequested -= OnCopyRequested;
+            _popupWindow.ActionRequested -= OnActionRequested;
             try
             {
                 _popupWindow.Close();

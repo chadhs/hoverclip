@@ -5,6 +5,31 @@ public static class SelectionValidation
     public static bool IsUsableText(string? text) =>
         !string.IsNullOrWhiteSpace(text);
 
+    // Edit and Custom controls can be password boxes, so an unreported password state there stays
+    // unknown and fails closed. Other control types (documents, text, groups) cannot hold a password
+    // field themselves, and providers such as Chromium's page documents omit IsPassword on them.
+    public static bool? EffectivePasswordState(bool? reportedIsPassword, bool mayBePasswordControl) =>
+        reportedIsPassword ?? (mayBePasswordControl ? null : false);
+
+    // Both values fail closed: unknown on either element counts as unknown.
+    public static bool? CombinePasswordStates(bool? first, bool? second) =>
+        first == true || second == true ? true
+        : first == false && second == false ? false
+        : null;
+
+    // Retry reads that may only lack data because the app's accessibility tree is still catching up
+    // (Chromium builds it lazily and publishes selection changes asynchronously).
+    public static bool IsRetryable(SelectionReadStatus status) => status is
+        SelectionReadStatus.NoSelection or
+        SelectionReadStatus.BlankSelection or
+        SelectionReadStatus.Unsupported or
+        SelectionReadStatus.Unavailable;
+
+    public static bool IsTerminalWindowClass(string? windowClassName) => windowClassName is
+        "CASCADIA_HOSTING_WINDOW_CLASS" or // Windows Terminal
+        "ConsoleWindowClass" or            // Console host
+        "PseudoConsoleWindow";
+
     public static bool RuntimeIdsMatch(int[]? expected, int[]? actual)
     {
         if (expected is null || expected.Length == 0 || actual is null || actual.Length == 0)
