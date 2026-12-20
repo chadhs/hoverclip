@@ -6,6 +6,8 @@ Select text to open links, search the web, cut, copy, or paste. [Customize the t
 
 HoverPop has implementations for **macOS**, **Windows 11**, and **Omarchy Linux**. The screenshots and instructions below cover macOS.
 
+> Looking for Windows? See the [Windows 11 prototype](windows/README.md).
+
 | Dark · Default order | Light · Copy moved before Cut |
 | --- | --- |
 | <img src="docs/hoverpop.png" width="211" alt="Dark toolbar with Open link, Search, Cut, Copy, and Paste"> | <img src="docs/hoverpop-light.png" width="211" alt="Light toolbar with Open link, Search, Copy, Cut, and Paste"> |
