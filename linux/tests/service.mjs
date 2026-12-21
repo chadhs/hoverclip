@@ -47,7 +47,7 @@ function harness() {
         gesture: null, worker: null, snapshot: "",
         selectionSerial: 0, baselineSerial: 0, lastConsumedSerial: 0,
         lastSelectionAt: 0, pressAt: 0, pressIsChain: false,
-        watcherStartedAt: 0, primaryEmpty: true, primarySensitive: false,
+        watcherStartedAt: 0, watcherCooldown: false, primaryEmpty: true, primarySensitive: false,
         Placement, popup: {buttonWidth: 42, buttonHeight: 30, visible: false},
         Quickshell: {screens: [screen]},
         calls: [], evals: [], readers, copiers, inlineUpdates,
@@ -210,17 +210,45 @@ aborted.send("cancel", 1)
 aborted.send("commit", 1)
 assert.equal(aborted.copiers.length, 0)
 
-// 9. Startup burst right after watcher starts does not count as fresh gesture selection.
+// 9. Startup burst right after watcher starts does not count as fresh gesture selection,
+//    even if press arrived before the initial PRIMARY emission.
 const boot = harness()
 boot.watcherStartedAt = 10000
-boot.advance(20)
-boot.onPrimaryEvent("data")
-boot.advance(20)
+boot.advance(10)
 boot.send("press", 1, 0)
+boot.advance(10)
+boot.onPrimaryEvent("data")
+boot.advance(10)
 boot.inspectEvent(1)
 boot.onSettle()
 assert.equal(boot.phase, "waiting")
 assert.equal(boot.readers.length, 0)
+
+// Watcher restart must remain declaratively bound (never imperatively assign watcher.running).
+assert.doesNotMatch(service, /\bwatcher\.running\s*=/)
+assert.match(service, /running:\s*root\.active\s*&&\s*!root\.watcherCooldown/)
+const cool = harness()
+cool.watcherCooldown = true
+cool.deactivate()
+assert.equal(cool.watcherCooldown, false)
+
+// configuredSettings checks centerBegin/centerEnd too.
+const sections = harness()
+sections.shell = {barConfig: {layout: {centerBegin: [{id: "io.github.chadhs.hoverpop", disableInFullscreen: false}]}}}
+assert.equal(sections.configuredSettings().disableInFullscreen, false)
+
+// Oversized excludedApps still configures engine.lua with bounded hex and disableInFullscreen.
+const huge = harness()
+huge.excludedApps = Array.from({length: 100}, (_, i) => "app_" + "x".repeat(60) + "_" + i).join(",")
+huge.disableInFullscreen = false
+huge.syncConfig()
+assert.equal(huge.evals.length, 1)
+assert.match(huge.evals[0], /e\.configure\(0,"[0-9a-f]+"/)
+const hexArg = huge.evals[0].match(/e\.configure\(0,"([0-9a-f]+)"/)[1]
+assert.ok(hexArg.length > 0 && hexArg.length <= 8192)
+
+// parseExclusions strips interior control characters.
+assert.deepEqual(Array.from(huge.parseExclusions("foo\x07bar, baz\x1b")), ["foobar", "baz"])
 
 // 10. Exclusion helpers, activewindow parsing, UTF-8 hex encoding, and tooltip sanitization.
 const ex = harness()

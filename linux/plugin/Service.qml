@@ -39,6 +39,7 @@ Item {
     property real pressAt: 0
     property bool pressIsChain: false
     property real watcherStartedAt: 0
+    property bool watcherCooldown: false
     property bool primaryEmpty: true
     property bool primarySensitive: false
 
@@ -52,7 +53,9 @@ Item {
         if (widgetSettings && typeof widgetSettings === "object") return widgetSettings
         const cfg = shell && shell.barConfig ? shell.barConfig : null
         const layout = cfg && cfg.layout ? cfg.layout : null
-        const pools = layout ? [layout.left, layout.center, layout.right, layout.tray] : []
+        const pools = layout
+            ? [layout.left, layout.centerBegin, layout.center, layout.centerEnd, layout.right, layout.tray]
+            : []
         for (const list of pools) {
             if (!Array.isArray(list)) continue
             for (const entry of list) {
@@ -71,7 +74,7 @@ Item {
     function parseExclusions(csv) {
         const out = []
         for (const part of String(csv || "").split(/[,\r\n]+/)) {
-            const item = part.trim()
+            const item = part.replace(/[\x00-\x1f\x7f]/g, "").trim()
             if (item && item.length <= 128) out.push(item)
             if (out.length >= 128) break
         }
@@ -171,10 +174,23 @@ Item {
                  + instance + " then e." + method + "(" + args.join(",") + ") end")
     }
 
+    function encodedExclusions(csv) {
+        const commaHex = "2c"
+        let hex = ""
+        for (const pat of parseExclusions(csv)) {
+            const partHex = utf8Hex(pat)
+            if (!/^[0-9a-f]+$/.test(partHex)) continue
+            const next = hex ? hex + commaHex + partHex : partHex
+            if (next.length > 8192) break
+            hex = next
+        }
+        return hex
+    }
+
     function syncConfig() {
         if (!active || !instance) return
         const flag = disableInFullscreen ? 1 : 0
-        const hex = utf8Hex(excludedApps)
+        const hex = encodedExclusions(excludedApps)
         if (!/^[0-9a-f]*$/.test(hex) || hex.length > 8192) return
         evaluate("local s=__chadhs_hoverpop; local e=s and s.current; if e and e.id=="
                  + instance + " then e.configure(" + flag + ",\"" + hex + "\") end")
@@ -255,7 +271,7 @@ Item {
     // Watch Wayland PRIMARY selection change notifications without reading text.
     Process {
         id: watcher
-        running: root.active
+        running: root.active && !root.watcherCooldown
         command: ["/usr/bin/setpriv", "--pdeathsig", "TERM", "/usr/bin/wl-paste",
                   "--primary", "--watch", "/usr/bin/sh", "-c",
                   "printf '%s\\n' \"${CLIPBOARD_STATE:-data}\""]
@@ -268,14 +284,17 @@ Item {
             watcherRestart.stop()
         }
         onExited: {
-            if (root.active) watcherRestart.restart()
+            if (root.active) {
+                root.watcherCooldown = true
+                watcherRestart.restart()
+            }
         }
     }
 
     Timer {
         id: watcherRestart
         interval: 1500
-        onTriggered: if (root.active && !watcher.running) watcher.running = true
+        onTriggered: root.watcherCooldown = false
     }
 
     function deactivate() {
@@ -283,6 +302,7 @@ Item {
         restart.stop()
         heartbeat.stop()
         watcherRestart.stop()
+        watcherCooldown = false
         dismiss()
         callEngine("stop", [])
         instance = ""
@@ -330,12 +350,13 @@ Item {
             required property int ticket
             property string buffer: ""
             property bool overflow: false
-            command: ["/usr/bin/sh", "-c",
-                      "types=$(/usr/bin/wl-paste --primary --list-types 2>/dev/null) || exit 1\n" +
+            command: ["/usr/bin/setpriv", "--pdeathsig", "KILL", "/usr/bin/sh", "-c",
+                      "types=$(/usr/bin/timeout 1 /usr/bin/wl-paste --primary --list-types 2>/dev/null) || exit 1\n" +
                       "printf '%s\\n' \"$types\" | /usr/bin/grep -iq '^x-kde-passwordmanagerhint$' && exit 1\n" +
                       "for t in 'text/plain;charset=utf-8' 'text/plain' 'UTF8_STRING' 'STRING' 'TEXT'; do\n" +
-                      "  if printf '%s\\n' \"$types\" | /usr/bin/grep -Fxq \"$t\"; then\n" +
-                      "    exec /usr/bin/wl-paste --primary --no-newline --type \"$t\"\n" +
+                      "  matched=$(printf '%s\\n' \"$types\" | /usr/bin/grep -Fixm1 \"$t\") || true\n" +
+                      "  if [ -n \"$matched\" ]; then\n" +
+                      "    exec /usr/bin/wl-paste --primary --no-newline --type \"$matched\"\n" +
                       "  fi\n" +
                       "done\n" +
                       "exit 1"]
@@ -420,10 +441,10 @@ Item {
         }
         primaryEmpty = false
         primarySensitive = false
-        selectionSerial++
         const now = Date.now()
         // Ignore the initial state emission right after the watcher starts.
         if (now - watcherStartedAt < 80 && !gesture) return
+        selectionSerial++
         lastSelectionAt = now
         if (phase === "waiting") {
             readPrimary()
