@@ -10,14 +10,35 @@
   "entryPoints": { "service": "Service.qml", "barWidget": "BarWidget.qml" },
   "service": {
     "displayName": "HoverPop",
-    "description": "Offer Copy after a mouse selection verified through AT-SPI.",
-    "defaults": {}, "schema": []
+    "description": "Offer Copy after a mouse text selection.",
+    "defaults": {},
+    "schema": []
   },
   "barWidget": {
     "displayName": "HoverPop",
-    "description": "Pause, resume or quit HoverPop.",
+    "description": "Pause, exclude apps or quit HoverPop.",
     "category": "Utilities",
     "allowMultiple": false,
-    "defaultSection": "right"
+    "defaultSection": "right",
+    "defaults": {
+      "disableInFullscreen": true,
+      "excludedApps": "steam_app_*,gamescope,lutris,heroic"
+    },
+    "schema": [
+      {
+        "key": "disableInFullscreen",
+        "type": "boolean",
+        "label": "Disable in fullscreen",
+        "defaultValue": true,
+        "description": "Suppress HoverPop in true fullscreen windows such as games."
+      },
+      {
+        "key": "excludedApps",
+        "type": "string",
+        "label": "Excluded apps",
+        "defaultValue": "steam_app_*,gamescope,lutris,heroic",
+        "description": "Comma-separated Hyprland window classes where HoverPop stays inactive. Supports * wildcards."
+      }
+    ]
   }
 }

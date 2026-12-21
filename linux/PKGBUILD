@@ -3,29 +3,22 @@ pkgname=hoverpop
 pkgver=0.1.0
 pkgrel=1
 pkgdesc='Copy toolbar for mouse selections in the Omarchy shell'
-arch=('x86_64')
-options=('!debug')
+arch=('any')
 url='https://github.com/chadhs/hoverpop'
 license=('BSD-3-Clause')
-depends=('omarchy' 'quickshell' 'hyprland' 'at-spi2-core' 'dbus' 'glibc' 'gcc-libs' 'jq')
-makedepends=('cargo' 'pkgconf')
-checkdepends=('lua' 'nodejs' 'python-dbus' 'python-gobject')
+depends=('omarchy' 'quickshell' 'hyprland' 'wl-clipboard' 'jq')
+checkdepends=('lua' 'nodejs')
 source=("$pkgname-$pkgver.tar.gz")
-sha256sums=('0f83da558c19e15a11ba083967771d80d4102c9a9fdf4a353f2bbe923b04d811')
-
-prepare() {
-    cd "$pkgname-$pkgver"
-    cargo fetch --locked --manifest-path helper/Cargo.toml
-}
+sha256sums=('01aab05e2c9acb97c4d5eb366ae767bebf0f9055a74d20e91e6a40c07dd37d3c')
 
 build() {
     cd "$pkgname-$pkgver"
-    CARGO_NET_OFFLINE=true make
+    make
 }
 
 check() {
     cd "$pkgname-$pkgver"
-    CARGO_NET_OFFLINE=true make test
+    make test
 }
 
 package() {
@@ -36,7 +29,6 @@ package() {
     install -dm755 "$dest" "$dest/i18n"
     install -m644 build/"$id"/*.{qml,lua,js,json} "$dest/"
     install -m644 build/"$id"/i18n/*.json "$dest/i18n/"
-    install -m755 build/"$id"/hoverpop-helper "$dest/"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
     install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
 }

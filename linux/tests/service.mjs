@@ -3,163 +3,354 @@ import {readFileSync} from "node:fs"
 import vm from "node:vm"
 
 const service = readFileSync("plugin/Service.qml", "utf8")
+const barWidget = readFileSync("plugin/BarWidget.qml", "utf8")
 const Placement = vm.createContext({})
 vm.runInContext(readFileSync("plugin/Placement.js", "utf8"), Placement)
 const screen = {name:"DP-2", width:2400, height:1350}
-function position(x,y,rect) {
-    const point = Placement.place({mx:-2400,my:0,x,y},screen,rect,42,30)
-    return [point.x,point.y]
-}
-assert.deepEqual(position(-2310,130,[-2320,120,30,20]), [74,84])
-assert.deepEqual(position(-2399,2,[-2400,1,10,20]), [5,27])
-assert.deepEqual(position(-1,1349,[50,30,20,20]), [2353,1303])
-assert.deepEqual(position(-2310,130,[-2320,100,40,150]), [69,84])
-assert.deepEqual(position(-2310,130,[0,0,0,0]), [69,84])
 
-// Exercise production QML functions with synthetic compositor and child pipes.
+function position(x, y, rect, extra = {}) {
+    const point = Placement.place({mx:-2400, my:0, x, y, ...extra}, screen, rect, 42, 30)
+    return [point.x, point.y]
+}
+assert.deepEqual(position(-2310, 130, [-2320, 120, 30, 20]), [74, 84])
+assert.deepEqual(position(-2399, 2, [-2400, 1, 10, 20]), [5, 27])
+assert.deepEqual(position(-1, 1349, [50, 30, 20, 20]), [2353, 1303])
+assert.deepEqual(position(-2310, 130, [-2320, 100, 40, 150]), [69, 84])
+assert.deepEqual(position(-2310, 130, [0, 0, 0, 0]), [69, 84])
+// Downward pointer-only drag places Copy below the release point so it doesn't cover text.
+assert.deepEqual(position(-2310, 130, [0, 0, 0, 0], {kind:"drag", sy:100}), [69, 146])
+// Upward or horizontal drag places Copy above the release point.
+assert.deepEqual(position(-2310, 130, [0, 0, 0, 0], {kind:"drag", sy:130}), [69, 84])
+
+// Exercise production QML functions with synthetic compositor and wl-clipboard processes.
 function harness() {
-    const timer = {restart(){this.pending=true},stop(){this.pending=false}}
+    let now = 10000
+    const timer = {restart(){this.pending=true}, stop(){this.pending=false}}
+    const readers = []
+    const copiers = []
+    const inlineUpdates = []
     const c = vm.createContext({
-        restart:{...timer}, heartbeat:{...timer}, ack:{...timer}, retries:0, hostBar:null, audit:{running:false}, settle:{...timer}, deadline:{...timer}, phase:"idle", generation:0,
-        instance:"7", active:true, gesture:null, worker:null, owners:[],
-        directory:"/test/", Placement, popup:{buttonWidth:42,buttonHeight:30},
-        Quickshell:{screens:[screen]}, calls:[],
-        helper:{createObject(parent,props) {
-            return {...props,commands:[],signal(n){this.killed=n},write(s){this.commands.push(s)}}
-        }},
+        Date: {now: () => now},
+        pluginId: "io.github.chadhs.hoverpop",
+        defaultExcludedApps: "steam_app_*,gamescope,lutris,heroic",
+        maxSelectionChars: 262144,
+        shell: {barConfig: {}},
+        hostBar: {sessionLocked: false, shell: {updateEntryInline(id, obj){inlineUpdates.push([id, obj])}}},
+        widgetSettings: null,
+        disableInFullscreen: true,
+        excludedApps: "steam_app_*,gamescope,lutris,heroic",
+        activeAppClass: "",
+        activeWindowAddress: "",
+        restart: {...timer}, heartbeat: {...timer}, ack: {...timer}, watcherRestart: {...timer},
+        retries: 0, audit: {running: false}, activeProbe: {running: false},
+        settle: {...timer}, deadline: {...timer},
+        phase: "idle", generation: 0, instance: "7", active: true,
+        gesture: null, worker: null, snapshot: "",
+        selectionSerial: 0, baselineSerial: 0, lastConsumedSerial: 0,
+        lastSelectionAt: 0, pressAt: 0, pressIsChain: false,
+        watcherStartedAt: 0, watcherCooldown: false, primaryEmpty: true, primarySensitive: false,
+        Placement, popup: {buttonWidth: 42, buttonHeight: 30, visible: false},
+        Quickshell: {screens: [screen]},
+        calls: [], evals: [], readers, copiers, inlineUpdates,
+        readerComponent: {
+            createObject(parent, props) {
+                const p = {...props, running: false, signal(n){this.killed = n}}
+                readers.push(p)
+                return p
+            }
+        },
+        copierComponent: {
+            createObject(parent, props) {
+                const p = {...props, running: false}
+                copiers.push(p)
+                return p
+            }
+        },
+        setNow(t){ now = t },
+        advance(dt){ now += dt },
     })
     c.root = c
-    vm.runInContext([...service.matchAll(/^    function [^]*?^    }/gm)].map(m=>m[0]).join("\n"), c)
-    c.callEngine = (method,args)=>c.calls.push([method,...args])
-    c.send = (kind,serial=1)=>c.receive("hoverpop|7|"+kind+"|"+serial)
-    c.start = serial=>{
-        c.receive("hoverpop|7|inspect|"+serial+"|DP-2|-2400|0|1.6|123|-2400|38|-2080|278|-2060|278|drag")
-        assert.equal(c.phase,"settling")
-        assert.equal(c.worker,null)
-        c.inspect()
-        return c.worker
-    }
+    vm.runInContext([...service.matchAll(/^    function [^]*?^    }/gm)].map(m => m[0]).join("\n"), c)
+    c.evaluate = code => c.evals.push(code)
+    c.callEngine = (method, args) => c.calls.push([method, ...args])
+    c.send = (kind, serial = 1, ...rest) =>
+        c.receive(["hoverpop", "7", kind, serial, ...rest].join("|"))
+    c.inspectEvent = (serial, kind = "drag", sy = 278, y = 278) =>
+        c.receive(`hoverpop|7|inspect|${serial}|DP-2|-2400|0|1.6|123|-2400|38|-2080|${sy}|-2060|${y}|${kind}`)
     return c
 }
-const eligible = "eligible -2100 268 60 20"
-const c = harness()
-assert.match(service,/id: settle; interval: 80; onTriggered: root.inspect\(\)/)
-c.receive("hoverpop|7|inspect|1|DP-2|-2400|0|1.6|123|-2400|38|-2080|278|-2060|278|drag")
-c.send("cancel")
-c.inspect()
-assert.equal(c.worker,null)
-const old = c.start(2)
-const fresh = c.start(3)
-assert.equal(old.killed,9)
-c.reply(old,eligible)
-c.send("armed",2)
-assert.equal(c.popup.visible,false)
-c.reply(fresh,eligible)
-assert.deepEqual(c.calls.at(-1),["confirm",3,-2081,232,42,30])
-c.send("armed",3)
-assert.equal(c.popup.visible,true)
-assert.equal(c.deadline.interval,5000)
-assert.deepEqual(fresh.commands,[])
-c.copy()
-c.copy()
-assert.equal(c.popup.visible,false)
-c.reply(fresh,"validated")
-c.send("cancel",3)
-c.send("commit",3)
-assert.deepEqual(fresh.commands,["copy\n"])
-assert.equal(fresh.killed,9)
-const next = c.start(4)
-c.reply(next,eligible)
-c.send("armed",4)
-c.copy()
-c.reply(next,"validated")
-c.send("commit",4)
-c.reply(next,"prepared")
-c.dismiss()
-c.reply(next,"copied")
-assert.equal(c.owners[0],next)
-assert.equal(next.killed,undefined)
-assert.deepEqual(next.commands,["copy\n","commit\n","publish\n"])
-const bad = c.start(5)
-c.reply(bad,"eligible <img src='bad'>")
-assert.equal(bad.killed,9)
-assert.equal(c.phase,"idle")
-assert.equal(c.owners[0],next)
-console.log("placement, generations, cancellation and copy handshake passed")
 
-// The third-party service shell reports false even when the bar is locked.
-const active = service.match(/readonly property bool active: (.*)/)[1]
+// 1. Fresh PRIMARY selection during drag -> settle -> read -> arm -> Copy -> wl-copy.
+//    Closing the overlay emits activewindowv2 for the same window on Hyprland; Copy must still succeed.
+const c = harness()
+assert.match(service, /id: settle; interval: 80; onTriggered: root.onSettle\(\)/)
+c.route("activewindowv2", "559ebe123456")
+c.send("press", 1, 0)
+c.advance(25)
+c.onPrimaryEvent("data")
+c.inspectEvent(1)
+assert.equal(c.phase, "settling")
+assert.equal(c.worker, null)
+c.onSettle()
+assert.equal(c.phase, "reading")
+assert.equal(c.readers.length, 1)
+c.onReadFinished(c.readers[0], 0, false, "hello world")
+assert.equal(c.phase, "arming")
+assert.deepEqual(c.calls.at(-1), ["confirm", 1, -2081, 232, 42, 30])
+c.send("armed", 1)
+assert.equal(c.popup.visible, true)
+assert.equal(c.deadline.interval, 5000)
+// Redundant activewindowv2 for the same window does not dismiss the armed popup.
+c.route("activewindowv2", "559ebe123456")
+assert.equal(c.popup.visible, true)
+c.copy()
+c.copy() // second click ignored
+assert.equal(c.popup.visible, false)
+assert.equal(c.copiers.length, 1)
+assert.equal(c.copiers[0].payload, "hello world")
+assert.equal(c.copiers[0].running, true)
+assert.equal(c.snapshot, "")
+assert.equal(c.phase, "idle")
+
+// 2. Stale PRIMARY (non-text drag / splitter / scrollbar) never reads PRIMARY or shows popup.
+const stale = harness()
+stale.onPrimaryEvent("data") // old selection from earlier
+stale.advance(2000)
+stale.send("press", 1, 0)
+stale.advance(100)
+stale.inspectEvent(1)
+stale.onSettle()
+assert.equal(stale.phase, "waiting")
+assert.equal(stale.deadline.interval, 220)
+assert.equal(stale.readers.length, 0)
+stale.dismiss()
+assert.equal(stale.phase, "idle")
+
+// 3. Delayed PRIMARY arriving during waiting window immediately triggers read.
+const delayed = harness()
+delayed.send("press", 1, 0)
+delayed.inspectEvent(1)
+delayed.onSettle()
+assert.equal(delayed.phase, "waiting")
+delayed.advance(40)
+delayed.onPrimaryEvent("data")
+assert.equal(delayed.phase, "reading")
+assert.equal(delayed.readers.length, 1)
+
+// 4. Race guard: PRIMARY beats press by 10ms on Shift-click -> accepted;
+//    unrelated drag 40ms after an already-consumed selection -> rejected.
+const race = harness()
+race.onPrimaryEvent("data") // fresh update arrives just before press IPC
+race.advance(10)
+race.send("press", 1, 0)
+race.inspectEvent(1, "extend")
+race.onSettle()
+assert.equal(race.phase, "reading")
+race.onReadFinished(race.readers[0], 0, false, "word")
+race.send("armed", 1)
+race.dismiss()
+// Now drag a scrollbar 40ms later with no new PRIMARY event: must NOT reuse.
+race.advance(40)
+race.send("press", 2, 0)
+race.inspectEvent(2, "drag")
+race.onSettle()
+assert.equal(race.phase, "waiting")
+assert.equal(race.readers.length, 1)
+
+// 5. Keyboard-only selection never triggers read or popup.
+const kb = harness()
+kb.onPrimaryEvent("data")
+assert.equal(kb.phase, "idle")
+assert.equal(kb.readers.length, 0)
+
+// 6. Sensitive, nil/cleared, whitespace-only, and overflow selections are rejected.
+const guard = harness()
+guard.send("press", 1, 0)
+guard.onPrimaryEvent("sensitive")
+guard.inspectEvent(1)
+guard.onSettle()
+assert.equal(guard.phase, "waiting")
+assert.equal(guard.readers.length, 0)
+
+guard.send("press", 2, 0)
+guard.onPrimaryEvent("data")
+guard.inspectEvent(2)
+guard.onSettle()
+guard.onReadFinished(guard.readers[0], 0, false, "   \n\t ")
+assert.equal(guard.phase, "idle")
+
+guard.send("press", 3, 0)
+guard.onPrimaryEvent("data")
+guard.inspectEvent(3)
+guard.onSettle()
+guard.onReadFinished(guard.readers[1], 0, true, "")
+assert.equal(guard.phase, "idle")
+
+// 7. Selection change or clear while popup is visible dismisses immediately and blocks Copy.
+const changed = harness()
+changed.send("press", 1, 0)
+changed.onPrimaryEvent("data")
+changed.inspectEvent(1)
+changed.onSettle()
+changed.onReadFinished(changed.readers[0], 0, false, "secret")
+changed.send("armed", 1)
+assert.equal(changed.popup.visible, true)
+changed.onPrimaryEvent("nil")
+assert.equal(changed.popup.visible, false)
+assert.equal(changed.snapshot, "")
+changed.copy()
+assert.equal(changed.copiers.length, 0)
+
+// 8. New PRIMARY data event mid-read immediately aborts the in-flight reader,
+//    and switching to a different window cancels before Copy can run.
+const midread = harness()
+midread.send("press", 1, 0)
+midread.onPrimaryEvent("data")
+midread.inspectEvent(1)
+midread.onSettle()
+assert.equal(midread.phase, "reading")
+midread.onPrimaryEvent("data")
+assert.equal(midread.readers[0].killed, 9)
+assert.equal(midread.phase, "idle")
+
+const aborted = harness()
+aborted.route("activewindowv2", "winA")
+aborted.send("press", 1, 0)
+aborted.onPrimaryEvent("data")
+aborted.inspectEvent(1)
+aborted.onSettle()
+aborted.onReadFinished(aborted.readers[0], 0, false, "abc")
+aborted.send("armed", 1)
+aborted.route("activewindowv2", "winB")
+aborted.copy()
+assert.equal(aborted.copiers.length, 0)
+
+// 9. Startup burst right after watcher starts does not count as fresh gesture selection,
+//    even if press arrived before the initial PRIMARY emission.
+const boot = harness()
+boot.watcherStartedAt = 10000
+boot.advance(10)
+boot.send("press", 1, 0)
+boot.advance(10)
+boot.onPrimaryEvent("data")
+boot.advance(10)
+boot.inspectEvent(1)
+boot.onSettle()
+assert.equal(boot.phase, "waiting")
+assert.equal(boot.readers.length, 0)
+
+// Watcher restart must remain declaratively bound (never imperatively assign watcher.running).
+assert.doesNotMatch(service, /\bwatcher\.running\s*=/)
+assert.match(service, /running:\s*root\.active\s*&&\s*!root\.watcherCooldown/)
+const cool = harness()
+cool.watcherCooldown = true
+cool.deactivate()
+assert.equal(cool.watcherCooldown, false)
+
+// configuredSettings checks centerBegin/centerEnd too.
+const sections = harness()
+sections.shell = {barConfig: {layout: {centerBegin: [{id: "io.github.chadhs.hoverpop", disableInFullscreen: false}]}}}
+assert.equal(sections.configuredSettings().disableInFullscreen, false)
+
+// Oversized excludedApps still configures engine.lua with bounded hex and disableInFullscreen.
+const huge = harness()
+huge.excludedApps = Array.from({length: 100}, (_, i) => "app_" + "x".repeat(60) + "_" + i).join(",")
+huge.disableInFullscreen = false
+huge.syncConfig()
+assert.equal(huge.evals.length, 1)
+assert.match(huge.evals[0], /e\.configure\(0,"[0-9a-f]+"/)
+const hexArg = huge.evals[0].match(/e\.configure\(0,"([0-9a-f]+)"/)[1]
+assert.ok(hexArg.length > 0 && hexArg.length <= 8192)
+
+// parseExclusions strips interior control characters and toggleAppExclusion respects 128 cap.
+assert.deepEqual(Array.from(huge.parseExclusions("foo\x07bar, baz\x1b")), ["foobar", "baz"])
+const full128 = Array.from({length: 128}, (_, i) => "app" + i).join(",")
+assert.equal(huge.toggleAppExclusion("extraApp", full128), full128)
+
+// 10. Exclusion helpers, activewindow parsing, UTF-8 hex encoding, and tooltip sanitization.
+const ex = harness()
+assert.equal(ex.matchingExclusion("steam_app_730", ex.defaultExcludedApps), "steam_app_*")
+assert.equal(ex.matchingExclusion("Gamescope", ex.defaultExcludedApps), "gamescope")
+assert.equal(ex.matchingExclusion("chromium", ex.defaultExcludedApps), "")
+assert.equal(ex.isAppExcluded("chromium", ex.defaultExcludedApps), false)
+assert.equal(ex.toggleAppExclusion("chromium", "gamescope"), "gamescope,chromium")
+assert.equal(ex.toggleAppExclusion("Chromium", "gamescope,chromium"), "gamescope")
+assert.equal(ex.toggleAppExclusion("steam_app_730", "steam_app_*,gamescope"), "gamescope")
+assert.equal(ex.sanitizeClass("org.quickshell"), "")
+assert.equal(ex.sanitizeClass("  my\x07app\n "), "myapp")
+assert.equal(ex.utf8Hex("steam_app_*,café"), "737465616d5f6170705f2a2c636166c3a9")
+assert.match(ex.utf8Hex("a\"b'c\\d"), /^[0-9a-f]+$/)
+
+ex.route("activewindow", "com.t3tools.T3Code,Secret Window Title")
+assert.equal(ex.activeAppClass, "com.t3tools.T3Code")
+ex.toggleCurrentAppExcluded()
+assert.equal(ex.inlineUpdates.length, 1)
+assert.equal(ex.inlineUpdates[0][0], "io.github.chadhs.hoverpop")
+assert.match(ex.inlineUpdates[0][1].excludedApps, /com\.t3tools\.T3Code/)
+assert.ok(ex.evals.at(-1).includes("e.configure(1,"))
+
+// Verify BarWidget.qml neutralizes markup in dynamic tooltip strings.
+const plainTooltipMatch = barWidget.match(/    function plainTooltip[^]*?\n    }/)
+assert.ok(plainTooltipMatch, "BarWidget.qml must define plainTooltip")
+const tipCtx = vm.createContext({})
+vm.runInContext(plainTooltipMatch[0], tipCtx)
+assert.equal(tipCtx.plainTooltip('<img src="https://example.invalid">app'), 'img src="https://example.invalid"app')
+
+// 11. Session lock, event dismissal, config sync on install, and engine recovery.
+const activeExpr = service.match(/readonly property bool active: (.*)/)[1]
 for (const hostBar of [null, {}, {sessionLocked:true}, {sessionLocked:false}]) {
-    assert.equal(vm.runInNewContext(active,{shell:{sessionLocked:false},hostBar,paused:false,stopped:false}),
-        hostBar?.sessionLocked === false)
+    assert.equal(
+        vm.runInNewContext(activeExpr, {shell:{sessionLocked:false}, hostBar, paused:false, stopped:false}),
+        hostBar?.sessionLocked === false
+    )
 }
-for (const phase of ["settling","reading","visible","checking","confirming","writing"]) {
+for (const phase of ["settling", "waiting", "reading", "visible"]) {
     const h = harness()
-    const proc = h.start(6)
+    h.send("press", 6, 0)
+    h.onPrimaryEvent("data")
+    h.inspectEvent(6)
+    h.onSettle()
+    const proc = h.readers[0]
     h.phase = phase
     h.active = false
-    vm.runInContext(service.match(/    onActiveChanged: \{([^]*?)\n    }/)[1],h)
-    assert.equal(proc.killed,9)
-    assert.equal(h.instance,"")
-    assert.equal(h.gesture,null)
+    vm.runInContext(service.match(/    onActiveChanged: \{([^]*?)\n    }/)[1], h)
+    assert.equal(proc.killed, 9)
+    assert.equal(h.instance, "")
+    assert.equal(h.gesture, null)
+    assert.equal(h.snapshot, "")
 }
-for (const name of ["workspace","activewindowv2","activespecialv2","configreloaded","openlayer","fullscreen"]) {
+for (const name of ["workspace", "activewindowv2", "activespecialv2", "configreloaded", "openlayer", "fullscreen"]) {
     const h = harness()
-    const proc = h.start(7)
-    h.route(name,"launcher")
-    assert.equal(proc.killed,9)
-    if (name === "configreloaded") assert.equal(h.restart.pending,true)
+    h.send("press", 7, 0)
+    h.onPrimaryEvent("data")
+    h.inspectEvent(7)
+    h.onSettle()
+    const proc = h.readers[0]
+    h.route(name, "launcher")
+    assert.equal(proc.killed, 9)
+    if (name === "configreloaded") assert.equal(h.restart.pending, true)
 }
-const health=harness()
-health.send("ready",0)
-assert.equal(health.heartbeat.pending,true)
+
+const health = harness()
+health.send("ready", 0, "installed")
+assert.equal(health.heartbeat.pending, true)
+assert.equal(health.audit.running, true)
+assert.ok(health.evals.some(code => code.includes("e.configure(1,")))
 health.recover()
-assert.equal(health.restart.pending,true)
-assert.equal(health.instance,"")
-const repaired=harness()
-repaired.checkBindings("7",[3,4,5,6,7,8,9,10])
-assert.deepEqual(repaired.calls.at(-1),["repair",1,2])
-console.log("session lock, event dismissal and engine recovery passed")
+assert.equal(health.restart.pending, true)
+assert.equal(health.instance, "")
 
-const topBar={position:"top",barSize:26,barHidden:false}
-const nearTop=Placement.place({mx:0,my:0,x:100,y:55},screen,[80,50,40,15],42,30,topBar)
-assert.equal(nearTop.y,71)
-for (const x of [0,2399]) for (const y of [0,1349]) {
-    const p=Placement.place({mx:0,my:0,x,y},screen,[0,0,0,0],42,30)
-    assert.ok(p.x>=5 && p.y>=5 && p.x+42<=2395 && p.y+30<=1345)
-    assert.ok(x<p.x || x>=p.x+42 || y<p.y || y>=p.y+30)
+const repaired = harness()
+repaired.checkBindings("7", [3, 4, 5, 6, 7, 8, 9, 10])
+assert.deepEqual(repaired.calls.at(-1), ["repair", 1, 2])
+
+// 12. Edge/corner placement invariants (1.6x logical screen bounds + bar insets).
+const topBar = {position:"top", barSize:26, barHidden:false}
+const nearTop = Placement.place({mx:0, my:0, x:100, y:55}, screen, [0, 0, 0, 0], 42, 30, topBar)
+assert.ok(nearTop && nearTop.y >= 31 && (55 < nearTop.y || 55 >= nearTop.y + 30))
+for (const x of [0, 2399]) for (const y of [0, 1349]) {
+    const p = Placement.place({mx:0, my:0, x, y, kind:"drag", sy:y}, screen, [0, 0, 0, 0], 42, 30)
+    assert.ok(p.x >= 5 && p.y >= 5 && p.x + 42 <= 2395 && p.y + 30 <= 1345)
+    assert.ok(x < p.x || x >= p.x + 42 || y < p.y || y >= p.y + 30)
 }
-const delayed = harness()
-const checking=delayed.start(8)
-delayed.phase="writing"
-delayed.route("workspace","2")
-delayed.reply(checking,"prepared")
-assert.deepEqual(checking.commands,[])
-assert.equal(delayed.owners.length,0)
-assert.deepEqual(Array.from(checking.command.slice(-4)),["-2080","278","-2060","278"])
-
-const missing = harness()
-missing.checkBindings("7",[])
-assert.deepEqual(missing.calls.at(-1),["repair",1,2,3,4,5,6,7,8,9,10])
-missing.audit.running=true
-missing.auditBindings()
-assert.equal(missing.audit.pending,true)
-missing.audit.running=false
-missing.endAudit(0,"[1,2]")
-assert.equal(missing.calls.length,1)
-assert.equal(missing.audit.running,true)
-missing.audit.running=false
-missing.endAudit(0,"[1,2]")
-assert.deepEqual(missing.calls.at(-1),["repair",3,4,5,6,7,8,9,10])
-
-const extension=harness()
-extension.receive("hoverpop|7|inspect|1|DP-2|-2400|0|1.6|123|-2400|38|-2080|278|-2080|278|extend")
-extension.inspect()
-assert.equal(extension.worker.command[3],"extend")
-assert.equal(checking.command[3],"drag")
-
-for (const y of [221, 227, 240, 259, 273]) {
-    const g={mx:0,my:0,x:320,y}
-    const p=Placement.place(g,screen,[300,230,60,20],42,30)
-    assert.ok(p && (y < p.y || y >= p.y + 30), "Copy must not open beneath the pointer")
-}
+console.log("service, primary correlation, exclusions and placement tests passed")
