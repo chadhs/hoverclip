@@ -3,6 +3,8 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import "Placement.js" as Placement
+import "WebActions.js" as Web
+import "Actions.js" as Actions
 
 Item {
     id: root
@@ -32,6 +34,9 @@ Item {
     property var gesture: null
     property var worker: null
     property string snapshot: ""
+    property var links: []
+    property string searchUrl: ""
+    property var openQueue: []
     property string phase: "idle"
     property int selectionSerial: 0
     property int baselineSerial: 0
@@ -83,8 +88,18 @@ Item {
     }
 
     function wildcardMatch(text, pattern) {
-        const escaped = pattern.toLowerCase().replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")
-        return new RegExp("^" + escaped + "$").test(text.toLowerCase())
+        // Match literal runs between stars without regex backtracking.
+        const cls = text.toLowerCase()
+        const parts = pattern.toLowerCase().split("*")
+        if (parts.length === 1) return cls === parts[0]
+        if (!cls.startsWith(parts[0]) || !cls.endsWith(parts[parts.length - 1])) return false
+        let pos = parts[0].length
+        for (let i = 1; i < parts.length - 1; i++) {
+            pos = cls.indexOf(parts[i], pos)
+            if (pos < 0) return false
+            pos += parts[i].length
+        }
+        return pos <= cls.length - parts[parts.length - 1].length
     }
 
     function matchingExclusion(appClass, csv) {
@@ -189,13 +204,18 @@ Item {
         return hex
     }
 
+    readonly property string terminalClasses: typeof settings.terminalClasses === "string"
+        ? settings.terminalClasses : Actions.defaultTerminals()
+    onTerminalClassesChanged: syncConfig()
+    onSettingsChanged: if (gesture) dismiss()
+
     function syncConfig() {
         if (!active || !instance) return
         const flag = disableInFullscreen ? 1 : 0
         const hex = encodedExclusions(excludedApps)
         if (!/^[0-9a-f]*$/.test(hex) || hex.length > 8192) return
         evaluate("local s=__chadhs_hoverpop; local e=s and s.current; if e and e.id=="
-                 + instance + " then e.configure(" + flag + ",\"" + hex + "\") end")
+                 + instance + " then e.configure(" + flag + ",\"" + hex + "\",\"" + encodedExclusions(terminalClasses) + "\") end")
     }
 
     function install() {
@@ -240,20 +260,26 @@ Item {
         try { checkBindings(audit.ticket, JSON.parse(output)) } catch (_) {}
     }
 
+    function applyWindowSeed(raw) {
+        const parts = raw.replace(/[\r\n]+$/, "").split("\t")
+        if (!activeAppClass) activeAppClass = sanitizeClass(parts[0])
+        if (!activeWindowAddress) activeWindowAddress = address(parts[1])
+    }
+
     function seedActiveWindow() {
         if (!active || activeProbe.running) return
+        activeProbe.stale = false
         activeProbe.running = true
     }
 
     Process {
         id: activeProbe
+        property bool stale: false
         command: ["/usr/bin/timeout", "2", "/usr/bin/bash", "-o", "pipefail", "-c",
-                  "/usr/bin/hyprctl -j activewindow | /usr/bin/jq -r '.class // empty'"]
+                  "/usr/bin/hyprctl -j activewindow | /usr/bin/jq -r  '[.class // \"\",.address // \"\"] | @tsv'"]
         stdout: StdioCollector { id: activeClassOut }
         onExited: (code, status) => {
-            if (code !== 0) return
-            const cls = root.sanitizeClass(activeClassOut.text)
-            if (!root.activeAppClass && cls) root.activeAppClass = cls
+            if (code === 0 && !stale) root.applyWindowSeed(activeClassOut.text)
         }
     }
 
@@ -304,6 +330,8 @@ Item {
         restart.stop()
         heartbeat.stop()
         watcherRestart.stop()
+        openQueue = []
+        nextLink.stop()
         watcherCooldown = false
         dismiss()
         callEngine("stop", [])
@@ -342,7 +370,7 @@ Item {
 
     Popup {
         id: popup
-        onChosen: root.copy()
+        onChosen: action => root.perform(action)
     }
 
     Component {
@@ -390,6 +418,7 @@ Item {
         Process {
             id: proc
             required property string payload
+            required property int cutTicket
             stdinEnabled: true
             command: ["/usr/bin/wl-copy", "--type", "text/plain;charset=utf-8"]
             onStarted: {
@@ -398,6 +427,7 @@ Item {
                 proc.stdinEnabled = false
             }
             onExited: (code, status) => {
+                if (proc.cutTicket >= 0) root.finishCut(proc.cutTicket, code)
                 if (code !== 0) console.warn("hoverpop: wl-copy failed code=" + code)
                 proc.destroy()
             }
@@ -411,6 +441,8 @@ Item {
         popup.visible = false
         phase = "idle"
         snapshot = ""
+        links = []
+        searchUrl = ""
         if (gesture) callEngine("finish", [gesture.serial])
         gesture = null
         const old = worker
@@ -439,7 +471,7 @@ Item {
         if (state === "nil" || state === "clear" || state === "sensitive") {
             primaryEmpty = true
             primarySensitive = (state === "sensitive")
-            if (phase === "visible" || phase === "reading" || phase === "arming") {
+            if (phase === "visible" || phase === "reading" || phase === "arming" || phase === "cutting") {
                 dismiss()
             }
             return
@@ -453,9 +485,14 @@ Item {
         lastSelectionAt = now
         if (phase === "waiting") {
             readPrimary()
-        } else if (phase === "reading" || phase === "visible" || phase === "arming") {
+        } else if (phase === "reading" || phase === "visible" || phase === "arming" || phase === "cutting") {
             dismiss()
         }
+    }
+
+    function address(raw) {
+        const value = String(raw || "").toLowerCase().replace(/^0x/, "")
+        return /^[0-9a-f]+$/.test(value) ? value : ""
     }
 
     function receive(data) {
@@ -466,10 +503,8 @@ Item {
             ack.stop()
             retries = 0
             heartbeat.restart()
-            if (f[3] === "0" && f[4] === "installed") {
-                syncConfig()
-                auditBindings()
-            }
+            if (f[4] === "installed" || f[4] === "unconfigured") syncConfig()
+            if (f[4] === "installed") auditBindings()
             return
         }
         const serial = Number(f[3])
@@ -484,18 +519,23 @@ Item {
             pressIsChain = true
             return
         }
-        if (f[2] === "inspect" && f.length === 16 && ["click", "drag", "extend"].includes(f[15])) {
+        if (f[2] === "inspect" && f.length === 18 && ["click", "drag", "extend"].includes(f[17])) {
             dismiss()
             const values = f.slice(5, 15).map(Number)
             if (!values.every(Number.isFinite)) return
             const [mx, my, scale, pid, ox, oy, sx, sy, x, y] = values
             const screen = Quickshell.screens.find(s => s.name === f[4])
             if (!screen || scale < 0.25 || scale > 8 || !Number.isSafeInteger(pid) || pid < 1) return
-            gesture = {serial, screen, mx, my, x, y, pid, scale, ox, oy, sx, sy, kind: f[15], selectionSerial: 0}
+            const source = address(f[15])
+            if (!source || !["0","1"].includes(f[16])) return
+            activeWindowAddress = source
+            gesture = {serial, screen, mx, my, x, y, pid, scale, ox, oy, sx, sy,
+                       source, terminal: f[16] === "1", kind: f[17], selectionSerial: 0}
             phase = "settling"
             settle.restart()
         } else if (gesture && gesture.serial === serial) {
             if (f[2] === "cancel") dismiss()
+            else if (f[2] === "edited" && phase === "editing") dismiss()
             else if (f[2] === "armed" && phase === "arming") {
                 popup.visible = true
                 waitFor("visible", 5000)
@@ -534,11 +574,26 @@ Item {
             dismiss()
             return
         }
-        const g = gesture
-        const w = popup.buttonWidth, h = popup.buttonHeight
-        const position = Placement.place(g, g.screen, [0, 0, 0, 0], w, h, hostBar)
-        if (!position) { dismiss(); return }
         snapshot = text
+        const engine = Web.engineName(settings.searchEngine)
+        const disabled = Actions.ids(settings.disabledActions)
+        links = disabled.includes("link") ? [] : Web.links(text)
+        searchUrl = disabled.includes("search") ? "" : Web.search(text, Web.template(engine, settings.customSearchURL))
+        // Keep URL arguments below Linux's per-argument exec limit.
+        if (searchUrl.length > 120000) searchUrl = ""
+        popup.actions = Actions.visible(settings, links.length, !!searchUrl, gesture.terminal)
+        if (!popup.actions.length) { dismiss(); return }
+        popup.linkCount = links.length
+        popup.engine = engine
+        present(false)
+    }
+
+    function present(confirming) {
+        const g = gesture
+        popup.confirming = confirming
+        const w = popup.buttonWidth, h = popup.buttonHeight
+        const position = Placement.place(g, g.screen, [0, 0, 0, 0], w, h, hostBar, confirming ? popup.localY : undefined)
+        if (!position) { dismiss(); return }
         popup.screen = g.screen
         popup.localX = position.x
         popup.localY = position.y
@@ -546,16 +601,67 @@ Item {
         callEngine("confirm", [g.serial, Math.round(g.mx + position.x), Math.round(g.my + position.y), w, h])
     }
 
-    function copy() {
-        if (phase !== "visible" || !active || !gesture || !snapshot) return
-        if (selectionSerial !== gesture.selectionSerial || primarySensitive || primaryEmpty) {
-            dismiss()
+    function validSelection() {
+        return active && gesture && snapshot && !primarySensitive && !primaryEmpty
+            && gesture.source === activeWindowAddress && selectionSerial === gesture.selectionSerial
+    }
+
+    // Edits are completed inside Lua against the original PID, address,
+    // class and serial. Never target whichever window happens to be focused.
+    function edit(cut) {
+        // Keep the layer mapped until the compositor dispatches the edit.
+        // Unmapping it first can generate a focus event that cancels the action.
+        waitFor("editing", 500)
+        callEngine("edit", [gesture.serial, cut ? 1 : 0])
+    }
+
+    function finishCut(ticket, code) {
+        if (ticket !== generation || phase !== "cutting") return
+        if (code === 0 && validSelection()) edit(true)
+        else dismiss()
+    }
+
+    function perform(action) {
+        if (phase !== "visible") return
+        if (!validSelection()) { dismiss(); return }
+        if (action === "padding") {
+            callEngine("retain", [gesture.serial])
             return
         }
-        const text = snapshot
-        dismiss()
-        const proc = copierComponent.createObject(root, {payload: text})
+        if (popup.confirming) {
+            if (action !== "open") { dismiss(); return }
+        } else if (!popup.actions.includes(action)) return
+        if (action === "link" && links.length > 5) {
+            present(true)
+            return
+        }
+        if (action === "link" || action === "open" || action === "search") {
+            const urls = action === "search" ? [searchUrl] : links
+            dismiss()
+            const idle = !openQueue.length
+            openQueue = openQueue.concat(urls)
+            if (idle) launchNext()
+            return
+        }
+        if (action === "paste") { edit(false); return }
+        if (action !== "copy" && action !== "cut") return
+        const cut = action === "cut"
+        if (cut && gesture.terminal) { dismiss(); return }
+        const proc = copierComponent.createObject(root, {payload:snapshot, cutTicket:cut ? generation : -1})
+        if (cut && proc) {
+            waitFor("cutting", 1000)
+        } else dismiss()
         if (proc) proc.running = true
+    }
+
+    // Space out large, explicitly confirmed batches. No URL goes through a shell.
+    Timer { id: nextLink; interval: 300; onTriggered: root.launchNext() }
+    function launchNext() {
+        nextLink.stop()
+        if (!active || !openQueue.length) return
+        const url = openQueue.shift()
+        Quickshell.execDetached(["/usr/bin/xdg-open", url])
+        if (openQueue.length) nextLink.restart()
     }
 
     function route(name, data) {
@@ -565,9 +671,12 @@ Item {
         } else if (name === "activewindow") {
             const comma = data.indexOf(",")
             const cls = sanitizeClass(comma >= 0 ? data.slice(0, comma) : data)
-            if (cls) activeAppClass = cls
+            activeProbe.stale = true
+            activeAppClass = cls
         } else if (name === "activewindowv2") {
-            const addr = String(data || "").trim()
+            activeProbe.stale = true
+            const addr = address(data)
+            if (!addr) activeAppClass = ""
             if (addr && addr === activeWindowAddress) return
             activeWindowAddress = addr
             pressIsChain = false

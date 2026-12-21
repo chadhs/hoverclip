@@ -5,12 +5,18 @@
   "version": "0.1.0",
   "author": "Chad Stovern",
   "license": "BSD-3-Clause",
-  "description": "Copy selected text from a small floating toolbar.",
-  "kinds": ["service", "bar-widget"],
-  "entryPoints": { "service": "Service.qml", "barWidget": "BarWidget.qml" },
+  "description": "Search, open links and edit mouse-selected text in Omarchy.",
+  "kinds": [
+    "service",
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "service": "Service.qml",
+    "barWidget": "BarWidget.qml"
+  },
   "service": {
     "displayName": "HoverPop",
-    "description": "Offer Copy after a mouse text selection.",
+    "description": "Show a toolbar for fresh mouse selections.",
     "defaults": {},
     "schema": []
   },
@@ -22,7 +28,12 @@
     "defaultSection": "right",
     "defaults": {
       "disableInFullscreen": true,
-      "excludedApps": "steam_app_*,gamescope,lutris,heroic"
+      "excludedApps": "steam_app_*,gamescope,lutris,heroic",
+      "actionOrder": "link,search,cut,copy,paste",
+      "disabledActions": "",
+      "searchEngine": "Google",
+      "customSearchURL": "",
+      "terminalClasses": "Alacritty,kitty,foot,footclient,com.mitchellh.ghostty,Ghostty,wezterm,org.wezfurlong.wezterm,konsole,xterm"
     },
     "schema": [
       {
@@ -38,6 +49,44 @@
         "label": "Excluded apps",
         "defaultValue": "steam_app_*,gamescope,lutris,heroic",
         "description": "Comma-separated Hyprland window classes where HoverPop stays inactive. Supports * wildcards."
+      },
+      {
+        "key": "actionOrder",
+        "type": "string",
+        "label": "Action order",
+        "defaultValue": "link,search,cut,copy,paste"
+      },
+      {
+        "key": "disabledActions",
+        "type": "string",
+        "label": "Disabled actions",
+        "defaultValue": ""
+      },
+      {
+        "key": "searchEngine",
+        "type": "enum",
+        "label": "Search engine",
+        "defaultValue": "Google",
+        "options": [
+          "Google",
+          "DuckDuckGo",
+          "Bing",
+          "Brave",
+          "Kagi",
+          "Custom"
+        ]
+      },
+      {
+        "key": "customSearchURL",
+        "type": "string",
+        "label": "Custom HTTPS URL (use *** for the query)",
+        "defaultValue": ""
+      },
+      {
+        "key": "terminalClasses",
+        "type": "string",
+        "label": "Terminal classes",
+        "defaultValue": "Alacritty,kitty,foot,footclient,com.mitchellh.ghostty,Ghostty,wezterm,org.wezfurlong.wezterm,konsole,xterm"
       }
     ]
   }

@@ -6,6 +6,10 @@ const service = readFileSync("plugin/Service.qml", "utf8")
 const barWidget = readFileSync("plugin/BarWidget.qml", "utf8")
 const Placement = vm.createContext({})
 vm.runInContext(readFileSync("plugin/Placement.js", "utf8"), Placement)
+const Web = vm.createContext({}), Actions = vm.createContext({})
+for (const [name, ctx] of [["WebActions",Web],["Actions",Actions]]) {
+    vm.runInContext(readFileSync("plugin/"+name+".js","utf8"),ctx)
+}
 const screen = {name:"DP-2", width:2400, height:1350}
 
 function position(x, y, rect, extra = {}) {
@@ -30,6 +34,8 @@ function harness() {
     const copiers = []
     const inlineUpdates = []
     const c = vm.createContext({
+        settings:{}, Web, Actions, terminalClasses:"foot", links:[], searchUrl:"", openQueue:[],
+        nextLink:{...timer}, opened:[],
         Date: {now: () => now},
         pluginId: "io.github.chadhs.hoverpop",
         defaultExcludedApps: "steam_app_*,gamescope,lutris,heroic",
@@ -50,7 +56,7 @@ function harness() {
         lastSelectionAt: 0, pressAt: 0, pressIsChain: false,
         watcherStartedAt: 0, watcherCooldown: false, primaryEmpty: true, primarySensitive: false,
         Placement, popup: {buttonWidth: 42, buttonHeight: 30, visible: false},
-        Quickshell: {screens: [screen]},
+        Quickshell: {screens: [screen],execDetached(args){ c.opened.push([...args]) }},
         calls: [], evals: [], readers, copiers, inlineUpdates,
         readerComponent: {
             createObject(parent, props) {
@@ -75,8 +81,8 @@ function harness() {
     c.callEngine = (method, args) => c.calls.push([method, ...args])
     c.send = (kind, serial = 1, ...rest) =>
         c.receive(["hoverpop", "7", kind, serial, ...rest].join("|"))
-    c.inspectEvent = (serial, kind = "drag", sy = 278, y = 278) =>
-        c.receive(`hoverpop|7|inspect|${serial}|DP-2|-2400|0|1.6|123|-2400|38|-2080|${sy}|-2060|${y}|${kind}`)
+    c.inspectEvent = (serial, kind = "drag", sy = 278, y = 278, terminal = 0) =>
+        c.receive(`hoverpop|7|inspect|${serial}|DP-2|-2400|0|1.6|123|-2400|38|-2080|${sy}|-2060|${y}|0x559ebe123456|${terminal}|${kind}`)
     return c
 }
 
@@ -103,8 +109,8 @@ assert.equal(c.deadline.interval, 5000)
 // Redundant activewindowv2 for the same window does not dismiss the armed popup.
 c.route("activewindowv2", "559ebe123456")
 assert.equal(c.popup.visible, true)
-c.copy()
-c.copy() // second click ignored
+c.perform("copy")
+c.perform("copy") // second click ignored
 assert.equal(c.popup.visible, false)
 assert.equal(c.copiers.length, 1)
 assert.equal(c.copiers[0].payload, "hello world")
@@ -198,7 +204,7 @@ assert.equal(changed.popup.visible, true)
 changed.onPrimaryEvent("nil")
 assert.equal(changed.popup.visible, false)
 assert.equal(changed.snapshot, "")
-changed.copy()
+changed.perform("copy")
 assert.equal(changed.copiers.length, 0)
 
 // 8. New PRIMARY data event mid-read immediately aborts the in-flight reader,
@@ -222,7 +228,7 @@ aborted.onSettle()
 aborted.onReadFinished(aborted.readers[0], 0, false, "abc")
 aborted.send("armed", 1)
 aborted.route("activewindowv2", "winB")
-aborted.copy()
+aborted.perform("copy")
 assert.equal(aborted.copiers.length, 0)
 
 // 9. Startup burst right after watcher starts does not count as fresh gesture selection,
@@ -353,4 +359,115 @@ for (const x of [0, 2399]) for (const y of [0, 1349]) {
     assert.ok(p.x >= 5 && p.y >= 5 && p.x + 42 <= 2395 && p.y + 30 <= 1345)
     assert.ok(x < p.x || x >= p.x + 42 || y < p.y || y >= p.y + 30)
 }
+function show(text, terminal=0, settings={}) {
+    const h=harness()
+    h.settings=settings
+    h.send("press", 1, 0)
+    h.onPrimaryEvent("data")
+    h.inspectEvent(1,"drag",278,278,terminal)
+    h.onSettle()
+    h.popup.buttonWidth=230
+    h.onReadFinished(h.readers[0],0,false,text)
+    h.send("armed")
+    return h
+}
+const multi=show("a.org b.org c.org d.org e.org f.org")
+assert.deepEqual([...multi.popup.actions],["link","search","cut","copy","paste"])
+assert.deepEqual(multi.calls.at(-1),["confirm",1,-2175,232,230,30])
+const originalY=multi.popup.localY
+multi.perform("link")
+assert.ok(Math.abs(multi.popup.localY-originalY)>=30)
+assert.equal(multi.opened.length,0)
+assert.equal(multi.popup.confirming,true)
+multi.send("armed")
+multi.perform("open")
+while (multi.openQueue.length) multi.launchNext()
+assert.equal(multi.opened.length,6)
+assert.deepEqual(multi.opened[0],["/usr/bin/xdg-open","https://a.org"])
+const cancel=show("a.org b.org c.org d.org e.org f.org")
+cancel.perform("link")
+cancel.send("armed")
+cancel.perform("cancel")
+assert.equal(cancel.opened.length,0)
+assert.equal(cancel.phase,"idle")
+const search=show("cats & dogs",0,{searchEngine:"Kagi"})
+search.perform("search")
+assert.equal(search.opened[0][1],"https://kagi.com/search?q=cats%20%26%20dogs")
+const off=show("words",0,{disabledActions:"cut,copy,paste",searchEngine:"Custom",customSearchURL:"invalid"})
+assert.equal(off.phase,"idle")
+const terminal=show("abc",1)
+assert.equal(terminal.popup.actions.includes("cut"),false)
+terminal.perform("cut")
+assert.equal(terminal.copiers.length,0)
+terminal.perform("paste")
+assert.deepEqual(terminal.calls.at(-1),["edit",1,0])
+const cut=show("abc")
+cut.perform("cut")
+assert.equal(cut.copiers[0].payload,"abc")
+cut.finishCut(cut.copiers[0].cutTicket,0)
+assert.deepEqual(cut.calls.at(-1),["edit",1,1])
+cut.send("edited")
+assert.equal(cut.popup.visible,false)
+for (const effect of ["failed","stale","focus"]) {
+    const h=show("abc")
+    h.perform("cut")
+    if (effect==="stale") h.onPrimaryEvent("data")
+    if (effect==="focus") h.route("activewindowv2","deadcafe")
+    h.finishCut(h.copiers[0].cutTicket,effect==="failed"?1:0)
+    assert.ok(!h.calls.some(c=>c[0]==="edit"))
+}
+
+
+const batch=show("a.org b.org c.org d.org e.org f.org")
+batch.perform("link")
+batch.send("armed")
+batch.perform("open")
+batch.send("press",2,0)
+batch.onPrimaryEvent("data")
+batch.inspectEvent(2)
+batch.onSettle()
+batch.onReadFinished(batch.readers.at(-1),0,false,"second request")
+batch.send("armed",2)
+batch.perform("search")
+while (batch.openQueue.length) batch.launchNext()
+assert.equal(batch.opened.length,7)
+assert.equal(batch.opened[5][1],"https://f.org")
+assert.ok(batch.opened[6][1].endsWith("second%20request"))
+
+const retry=harness()
+retry.send("ready",0,"installed")
+retry.evals.length=0
+retry.send("ready",0,"unconfigured")
+assert.equal(retry.evals.length,1)
+retry.send("ready",0,"configured")
+assert.equal(retry.evals.length,1)
+retry.applyWindowSeed("\t0x1234\n")
+assert.equal(retry.activeAppClass,"")
+assert.equal(retry.activeWindowAddress,"1234")
+retry.route("activewindow","chromium,Sample")
+retry.route("activewindow",",")
+assert.equal(retry.activeAppClass,"")
+assert.ok(retry.wildcardMatch("ab.com.x","a*b.*.x"))
+assert.ok(!retry.wildcardMatch("foobar","foo*oba"))
+
+// A drag from one action to the next produces no Qt click. Retain the
+// Lua hit box exactly once, so the next ordinary click still works.
+const toolbar = readFileSync("plugin/Toolbar.qml","utf8")
+const release = toolbar.match(/onReleased: event => (\{[^]*?\n                    \})/)
+assert.ok(release)
+const crossed = show("hello")
+for (const [x,y] of [[1,1],[36,10]]) {
+    vm.runInNewContext(release[1],{event:{x,y}, width:34, height:24, bar:{chosen:a=>crossed.perform(a)}})
+}
+assert.equal(crossed.calls.filter(c=>c[0]==="retain").length,1)
+assert.equal(crossed.phase,"visible")
+crossed.perform("copy")
+assert.equal(crossed.copiers.length,1)
+const surface = readFileSync("plugin/Popup.qml","utf8")
+const widthExpr = surface.match(/^    implicitWidth: (.*)$/m)[1]
+const dims = {buttonWidth:88,tip:{width:14}}
+const initialWidth = vm.runInNewContext(widthExpr,dims)
+dims.tip.width = 145
+assert.equal(vm.runInNewContext(widthExpr,dims),initialWidth)
+assert.ok(initialWidth>=145)
 console.log("service, primary correlation, exclusions and placement tests passed")

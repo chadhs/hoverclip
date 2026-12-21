@@ -7,5 +7,14 @@
   "disabled_in_app_tooltip": "HoverPop disabled in %1",
   "quit": "Quit HoverPop",
   "paused": "HoverPop paused",
-  "stopped": "HoverPop stopped"
+  "stopped": "HoverPop stopped",
+  "link": "Open link",
+  "links": "Open %1 links",
+  "search": "Search %1",
+  "custom_search": "Search custom site",
+  "cut": "Cut",
+  "paste": "Paste",
+  "question": "Open %1 links?",
+  "cancel": "Cancel",
+  "open": "Open All"
 }

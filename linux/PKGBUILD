@@ -2,14 +2,14 @@
 pkgname=hoverpop
 pkgver=0.1.0
 pkgrel=1
-pkgdesc='Copy toolbar for mouse selections in the Omarchy shell'
+pkgdesc='Action toolbar for mouse selections in the Omarchy shell'
 arch=('any')
 url='https://github.com/chadhs/hoverpop'
 license=('BSD-3-Clause')
-depends=('omarchy' 'quickshell' 'hyprland' 'wl-clipboard' 'jq')
+depends=('omarchy' 'quickshell' 'hyprland' 'wl-clipboard' 'jq' 'xdg-utils' 'util-linux')
 checkdepends=('lua' 'nodejs')
 source=("$pkgname-$pkgver.tar.gz")
-sha256sums=('01aab05e2c9acb97c4d5eb366ae767bebf0f9055a74d20e91e6a40c07dd37d3c')
+sha256sums=('16fe11a9cc1d6f4fbb7e9d3997e83c84ed11429bee5126583f7a4a7d029424c7')
 
 build() {
     cd "$pkgname-$pkgver"

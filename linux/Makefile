@@ -13,6 +13,7 @@ all:
 test: all
 	lua tests/engine.lua
 	node tests/service.mjs
+	node tests/actions.mjs
 	bash tests/install.sh
 
 render:
@@ -28,4 +29,4 @@ uninstall:
 dist:
 	tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u+rwX,go+rX,go-w \
 	    --transform='s,^,$(SOURCE)/,' -I 'gzip -n' -cf $(SOURCE).tar.gz \
-	    Makefile README.md hoverpop-plugin plugin tests -C .. LICENSE
+	    Makefile README.md hoverpop-plugin plugin tests -C .. LICENSE macos/Tests/HoverPopTests/links.json
