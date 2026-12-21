@@ -48,13 +48,18 @@ PanelWindow {
         interval: 350
         onTriggered: tip.visible = true
     }
+    FontMetrics {
+        id: tipFont
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+    }
     Rectangle {
         id: tip
         visible: false
         y: popup.tipAbove ? 0 : popup.buttonHeight + 4
         anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.min(label.implicitWidth + 14, 220)
-        height: label.implicitHeight + 6
+        width: Math.min(Math.ceil(label.implicitWidth) + 14, 220)
+        height: Math.ceil(tipFont.height) + 6
         radius: 5
         color: Theme.Color.popups.background
         border.color: Theme.Color.popups.border
@@ -62,6 +67,7 @@ PanelWindow {
             id: label
             anchors.centerIn: parent
             width: parent.width - 14
+            horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
             text: button.tip
             textFormat: Text.PlainText

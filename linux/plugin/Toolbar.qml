@@ -72,6 +72,12 @@ Rectangle {
                         if (containsMouse && !bar.confirming) bar.tip = modelData.label
                         else if (bar.tip === modelData.label) bar.tip = ""
                     }
+                    // Releasing over another button does not emit clicked.
+                    // Lua ignores retain when the release left the entire bar.
+                    onReleased: event => {
+                        if (event.x < 0 || event.y < 0 || event.x >= width || event.y >= height)
+                            bar.chosen("padding")
+                    }
                     onClicked: bar.chosen(modelData.key)
                 }
             }

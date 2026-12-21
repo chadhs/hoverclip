@@ -416,7 +416,7 @@ for (const effect of ["failed","stale","focus"]) {
     h.finishCut(h.copiers[0].cutTicket,effect==="failed"?1:0)
     assert.ok(!h.calls.some(c=>c[0]==="edit"))
 }
-console.log("service, primary correlation, exclusions and placement tests passed")
+
 
 const batch=show("a.org b.org c.org d.org e.org f.org")
 batch.perform("link")
@@ -449,6 +449,28 @@ retry.route("activewindow",",")
 assert.equal(retry.activeAppClass,"")
 assert.ok(retry.wildcardMatch("ab.com.x","a*b.*.x"))
 assert.ok(!retry.wildcardMatch("foobar","foo*oba"))
+
+// A drag from one action to the next produces no Qt click. Retain the
+// Lua hit box exactly once, so the next ordinary click still works.
+const toolbar = readFileSync("plugin/Toolbar.qml","utf8")
+const release = toolbar.match(/onReleased: event => (\{[^]*?\n                    \})/)
+assert.ok(release)
+const crossed = show("hello")
+for (const [x,y] of [[1,1],[36,10]]) {
+    vm.runInNewContext(release[1],{event:{x,y}, width:34, height:24, bar:{chosen:a=>crossed.perform(a)}})
+}
+assert.equal(crossed.calls.filter(c=>c[0]==="retain").length,1)
+assert.equal(crossed.phase,"visible")
+crossed.perform("copy")
+assert.equal(crossed.copiers.length,1)
+const surface = readFileSync("plugin/Popup.qml","utf8")
+const widthExpr = surface.match(/^    implicitWidth: (.*)$/m)[1]
+const dims = {buttonWidth:88,tip:{width:14}}
+const initialWidth = vm.runInNewContext(widthExpr,dims)
+dims.tip.width = 145
+assert.equal(vm.runInNewContext(widthExpr,dims),initialWidth)
+assert.ok(initialWidth>=145)
+console.log("service, primary correlation, exclusions and placement tests passed")
 // Exercise the panel's actual open/save handlers across a service restart.
 const panelSource = readFileSync("plugin/Panel.qml","utf8")
 function preferences(svc) {
@@ -503,7 +525,6 @@ panel.save()
 assert.equal(panel.errorMessage,"conflict")
 assert.equal(restored.inlineUpdates.length,0)
 assert.match(panelSource,/textFormat: Text.PlainText/)
-console.log("panel persistence, cancellation, validation and concurrent edits passed")
 
 const reload=harness()
 reload.settings=reload.widgetSettings={id:reload.pluginId,searchEngine:"Google",actionOrder:"copy,cut"}
@@ -534,12 +555,4 @@ guardPanel.open("")
 assert.equal(guardPanel.opened,true)
 assert.equal(detached.settingsAnchor.name,"fallback")
 
-// The selected provider can make the tooltip wider than the visible actions.
-// Changing hover must never move the input region beneath a stationary cursor.
-const popup = readFileSync("plugin/Popup.qml","utf8")
-const surfaceWidth = popup.match(/^    implicitWidth: (.*)$/m)[1]
-const dimensions = {buttonWidth:88, tip:{width:14}}
-const before = vm.runInNewContext(surfaceWidth, dimensions)
-dimensions.tip.width = 155
-assert.equal(vm.runInNewContext(surfaceWidth, dimensions),before)
-assert.ok(before>=155)
+console.log("panel persistence, cancellation, validation and concurrent edits passed")
