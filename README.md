@@ -119,7 +119,7 @@ See the [Omarchy README](linux/README.md) for architecture details, CLI configur
 
 ## Using HoverPop
 
-Drag to select, double-click a word, or Shift-click to extend a selection (Omarchy also supports triple-click). Keyboard-only selections don’t trigger the toolbar. Click elsewhere, type, scroll, or wait five seconds to dismiss it.
+Drag to select, double- or triple-click, or Shift-click to extend a selection. Keyboard-only selections don’t trigger the toolbar. Click elsewhere, type, scroll, or wait five seconds to dismiss it.
 
 - **Open link** appears when the selection contains a web address. It opens each distinct HTTP or HTTPS address in your default browser, in selection order. Separate addresses with spaces or newlines. When you select multiple links, hover over the button to see how many will open. HoverPop asks before opening more than five links. Bare domains like `example.com` open over HTTPS.
 - **Search** sends the selected text to your chosen search engine in your default browser. Google is the default.
@@ -139,14 +139,14 @@ Manage HoverPop from its status icon:
 Open **Settings…** from the menu bar icon (macOS), right-click tray menu (Windows 11), or bar icon (Omarchy Linux).
 
 - On **macOS** and **Windows 11**, changes apply immediately and are saved locally (Windows stores them in `%LOCALAPPDATA%\HoverPop\settings.json`).
-- On **Omarchy Linux**, click **Save** in the settings panel to apply changes across all monitors and persist them in `~/.config/omarchy/shell.json` (**Cancel**, Escape, and outside clicks discard edits). Quick toggles in the bar menu apply immediately, and every option can also be set from the terminal with `omarchy bar set io.github.chadhs.hoverpop <key> <value>`.
+- On **Omarchy Linux**, click **Save** in the settings panel to apply changes across all monitors and persist them in `~/.config/omarchy/shell.json` (**Cancel**, Escape, and outside clicks discard edits). Quick toggles in the bar menu apply immediately, and every option can also be set from the terminal with `omarchy bar set io.github.chadhs.hoverpop <key> <value>` (add `--json` for boolean options such as `disableInFullscreen`).
 
 <img src="docs/settings.png" width="480" alt="HoverPop Settings on macOS with appearance and search controls, action checkboxes and reorder arrows, and the Add Applications button">
 
-- **Appearance** (macOS and Windows 11) sets the toolbar to Dark (the default), Light, or Automatic. Automatic follows the system appearance. On **Omarchy Linux**, HoverPop automatically follows the active Omarchy theme.
+- **Appearance** (macOS; **Toolbar appearance** on Windows 11) sets the toolbar to Dark (the default), Light, or Automatic. Automatic follows the system appearance. On **Omarchy Linux**, HoverPop automatically follows the active Omarchy theme.
 - **Search engine** offers Google, DuckDuckGo, Bing, Brave, Kagi, and Custom. For Custom, enter an HTTPS URL such as `https://example.com/search?q=***`. Use one `***` in the path or query for the encoded selection. Search stays hidden until the template is valid.
-- **Actions** lets you turn buttons on or off and reorder them with the arrows. The top action appears on the left. Starting with the default order, move **Copy** up once to place it before **Cut**. If no actions apply, the toolbar stays hidden.
-- **Excluded apps** skips apps before reading selected text:
+- **Actions** (**Toolbar actions** on Omarchy Linux) lets you turn buttons on or off and reorder them with the arrows. The top action appears on the left. Starting with the default order, move **Copy** up once to place it before **Cut**. If no actions apply, the toolbar stays hidden.
+- **Excluded apps** (**App exclusions** on Omarchy Linux) skips apps before reading selected text:
   - **macOS:** Click **Add Applications…**, select one or more apps, then click **Exclude**. Click the minus button to remove an exclusion.
   - **Windows 11:** Click **Add applications…** and choose one or more `.exe` files (matched by executable name regardless of folder or capitalization). Select an entry and click **Remove** to undo it.
   - **Omarchy Linux:** Add a Hyprland window class or `*` wildcard (such as `steam_app_*`), click **Exclude current app**, or use **Disable in `<app>`** from the bar menu. **Disable in fullscreen** is enabled by default to stay out of games and fullscreen video while keeping maximized windows working.
@@ -173,7 +173,7 @@ Open **Settings…** from the menu bar icon (macOS), right-click tray menu (Wind
 
 1. Pull the latest changes (`git pull --ff-only`) or download the latest ZIP.
 2. From `linux/`, run `make install` followed by `omarchy-shell shell rescanPlugins`. The installer cleans up obsolete files from earlier versions while keeping your settings intact.
-3. If you use the local Arch package, run `make dist` and `makepkg` from `linux/` (run `updpkgsums` first if you edited local sources), reinstall the package, and run `hoverpop-plugin install` followed by `omarchy-shell shell rescanPlugins`.
+3. If you use the local Arch package, from `linux/` run `make dist`, run `updpkgsums` if you edited local sources, then run `makepkg`, reinstall the package, and run `hoverpop-plugin install` followed by `omarchy-shell shell rescanPlugins`.
 
 ## Troubleshooting
 
@@ -203,7 +203,7 @@ Open **Settings…** from the menu bar icon (macOS), right-click tray menu (Wind
 
 Before acting, HoverPop verifies the active app, selection context, and selected text, and cancels the action if the selection or focus changes underneath it. All three platforms skip password fields (secure text fields on macOS, password and unknown-password edit/custom controls on Windows 11, and `sensitive` / `x-kde-passwordManagerHint` offers on Omarchy Linux).
 
-HoverPop keeps no selection history, records no keystrokes, and has no analytics. It leaves the regular clipboard untouched while detecting selections. Choosing **Search** sends the selection to the configured search provider through your default browser. Choosing **Open link** passes validated HTTP and HTTPS addresses to your default browser (on Omarchy Linux, URLs passed to `xdg-open` can appear in process arguments and browser history).
+HoverPop keeps no selection history, records no keystrokes, and has no analytics. It leaves the regular clipboard untouched while detecting selections. Choosing **Search** sends the selection to the configured search provider through your default browser. Choosing **Open link** passes validated HTTP and HTTPS addresses to your default browser. On Omarchy Linux, both actions pass URLs to `xdg-open`, where they can appear in process arguments and browser history.
 
 ## Development
 
