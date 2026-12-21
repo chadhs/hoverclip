@@ -45,7 +45,11 @@ for index in ipairs(watches) do
   if not slot.callbacks[index] then observe(index) end
 end
 
-local e = { id = instance, serial = 0 }
+local e = {
+  id = instance,
+  serial = 0,
+  config = { disable_fullscreen = true, patterns = {} }
+}
 slot.current = e
 local down, previous, pending, button, pressedButton
 
@@ -62,6 +66,47 @@ function e.stop()
   if slot.current == e then
     e.cancel()
     slot.current = nil
+  end
+end
+
+local function decode_hex(hex)
+  if type(hex) ~= "string" or (#hex % 2) ~= 0 or #hex > 8192 then return "" end
+  if hex:match("[^%x]") then return "" end
+  return (hex:gsub("%x%x", function(pair)
+    return string.char(tonumber(pair, 16))
+  end))
+end
+
+local function compile_patterns(csv)
+  local list = {}
+  for token in (csv or ""):gmatch("[^,\r\n]+") do
+    local trimmed = token:match("^%s*(.-)%s*$"):lower()
+    if trimmed ~= "" and #trimmed <= 128 then
+      local escaped = trimmed:gsub("([%(%)%.%%%+%-%?%[%]%^%$])", "%%%1"):gsub("%*", ".*")
+      list[#list + 1] = "^" .. escaped .. "$"
+      if #list >= 128 then break end
+    end
+  end
+  return list
+end
+
+local function is_excluded(win)
+  if not win then return true end
+  if e.config.disable_fullscreen and tonumber(win.fullscreen) == 2 then return true end
+  local cls = type(win.class) == "string" and win.class:lower() or ""
+  if cls ~= "" then
+    for _, pat in ipairs(e.config.patterns) do
+      if cls:match(pat) then return true end
+    end
+  end
+  return false
+end
+
+function e.configure(disable_fullscreen, hex_csv)
+  e.config.disable_fullscreen = disable_fullscreen ~= 0 and disable_fullscreen ~= false
+  e.config.patterns = compile_patterns(decode_hex(hex_csv))
+  if (pending or down) and is_excluded(hl.get_active_window()) then
+    e.cancel()
   end
 end
 
@@ -90,9 +135,10 @@ local function distance2(a, b)
   return (a.x - b.x)^2 + (a.y - b.y)^2
 end
 
--- An active window can sit underneath a launcher or an overlay that owns
--- the mouse. Reject either endpoint if its target cannot be established.
-local function in_window(win, p, confirming)
+-- An active window can sit underneath an interactive launcher or overlay that
+-- owns input. Click-through top/overlay surfaces (keyboard_interactivity == 0)
+-- such as Omarchy's notification/dock regions do not block underlying windows.
+local function in_window(win, p)
   if not win or not p or not win.at or not win.size then return false end
   local a, size = win.at, win.size
   if not a.x or not a.y or not size.x or not size.y or p.x < a.x or p.y < a.y
@@ -101,11 +147,9 @@ local function in_window(win, p, confirming)
   if not ok or type(layers) ~= "table" or #layers > 256 then return false end
   for _, layer in ipairs(layers) do
     local level = tonumber(layer.layer)
-    if type(layer.mapped) ~= "boolean" or not level then return false end
-    -- Once both endpoints have been checked, another non-focusing
-    -- selection toolbar may appear in response to the same gesture.
-    local peer = confirming and layer.namespace == "omapop" and layer.keyboard_interactivity == 0
-    if layer.mapped and level >= 2 and layer.namespace ~= "hoverpop" and not peer then
+    local interactive = tonumber(layer.keyboard_interactivity)
+    if type(layer.mapped) ~= "boolean" or not level or not interactive then return false end
+    if layer.mapped and level >= 2 and interactive > 0 and layer.namespace ~= "hoverpop" then
       if type(layer.x) ~= "number" or type(layer.y) ~= "number"
           or type(layer.w) ~= "number" or type(layer.h) ~= "number" then return false end
       if p.x >= layer.x and p.y >= layer.y
@@ -130,10 +174,13 @@ function e.press()
   local last = previous
   e.cancel()
   local win = hl.get_active_window()
-  if not in_window(win, p) or not win.address or not win.pid or held("Super") or held("Alt") or held("Control") then return end
+  if is_excluded(win) or not in_window(win, p) or not win.address or not win.pid
+      or held("Super") or held("Alt") or held("Control") then return end
   e.serial = e.serial + 1
-  down = { x = p.x, y = p.y, pid = win.pid, address = win.address, ox = win.at.x, oy = win.at.y, shift = held("Shift"),
-           multi = last and last.address == win.address and distance2(last, p) <= 25 }
+  local multi = last and last.address == win.address and distance2(last, p) <= 25
+  down = { x = p.x, y = p.y, pid = win.pid, address = win.address, ox = win.at.x, oy = win.at.y,
+           shift = held("Shift"), multi = multi }
+  send("press", multi and 1 or 0)
 end
 
 local function matches(win, target)
@@ -150,7 +197,7 @@ function e.release()
   local start = down
   down = nil
   local win = hl.get_active_window()
-  if not matches(win, start) then return end
+  if is_excluded(win) or not matches(win, start) then return end
   local p, m = hl.get_cursor_pos(), hl.get_monitor_at_cursor()
   if not m or not m.x or not m.y or not m.scale or not m.name or not m.name:match("^[%w._%-]+$") then return end
   if not in_window(win, p) or not in_window(win, start) then return end
@@ -172,18 +219,17 @@ function e.release()
   end
 end
 
--- Publish only after the hit box is installed. Recheck compositor identity
--- after each asynchronous accessibility operation, including on Copy.
+-- Publish only after the hit box is installed. Recheck compositor identity and
+-- exclusions before arming and before copying.
 function e.confirm(serial, x, y, w, h)
   if serial ~= e.serial or not pending then return end
   local win = hl.get_active_window()
-  if not matches(win, pending) or not in_window(win, pending, true) or not in_window(win, pending.release, true) then
+  if is_excluded(win) or not matches(win, pending) or not in_window(win, pending)
+      or not in_window(win, pending.release) then
     e.cancel()
     return
   end
   if x then
-    -- Placement used the release location. The cursor may have moved
-    -- while the application was answering the accessibility queries.
     local armed = { x = x, y = y, w = w, h = h }
     local cursor = hl.get_cursor_pos()
     if not cursor or inside(armed, cursor) then e.cancel(); return end

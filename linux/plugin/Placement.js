@@ -1,7 +1,7 @@
 // All inputs are global logical pixels, except output dimensions.
 // Return screen-local layer margins, independent of the monitor origin.
 function place(g, screen, rect, w, h, bar) {
-    const [x, y, width, height] = rect
+    const [x, y, width, height] = rect || [0, 0, 0, 0]
     const near = width > 0 && height > 0 && height < 100
         && x < g.mx + screen.width && x + width > g.mx
         && y < g.my + screen.height && y + height > g.my
@@ -18,9 +18,12 @@ function place(g, screen, rect, w, h, bar) {
     if (right < left || bottom < top) return null
     const px = g.x - g.mx, py = g.y - g.my
     const buttonX = Math.round(Math.max(left, Math.min(center - g.mx - w / 2, right)))
-    // Range extents can start below the actual release. Never arm a
-    // button under the pointer, even after switching sides near an edge.
-    for (const candidate of [above, below, py - h - 16, py + 16]) {
+    const downward = !near && g.kind === "drag" && Number.isFinite(g.sy) && g.y - g.sy >= 8
+    const candidates = downward
+        ? [below, above, py + 16, py - h - 16]
+        : [above, below, py - h - 16, py + 16]
+    // Never arm a button under the pointer, even after switching sides near an edge.
+    for (const candidate of candidates) {
         const buttonY = Math.round(candidate)
         if (buttonY < top || buttonY > bottom) continue
         if (px >= buttonX && px < buttonX + w && py >= buttonY && py < buttonY + h) continue

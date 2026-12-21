@@ -6,7 +6,8 @@ target="${HOME:?}/.config/omarchy/plugins/$id"
 payload=${2:-/usr/share/hoverpop/$id}
 marker=.hoverpop-local
 files=(BarWidget.qml CopyButton.qml Popup.qml Service.qml Placement.js engine.lua
-       hoverpop-helper i18n/en.json manifest.json)
+       i18n/en.json manifest.json)
+obsolete=(hoverpop-helper)
 
 if [[ -L $target || -L $target/i18n || ( -e $target && ! -f $target/$marker ) ]]; then
     echo "Refusing to modify an unmanaged or linked plugin at $target" >&2
@@ -15,20 +16,20 @@ fi
 case ${1:-} in
     install)
         omarchy plugin validate "$payload"
-        [[ $(jq -r .id "$payload/manifest.json") == "$id" && -x $payload/hoverpop-helper ]]
+        [[ $(jq -r .id "$payload/manifest.json") == "$id" ]]
         mkdir -p "$target/i18n"
         touch "$target/$marker"
-        # Publish the manifest last. Replace the executable without truncating
-        # an inode that might still be serving an earlier Copy.
+        # Publish the manifest last and remove obsolete files from earlier releases.
         for file in "${files[@]}"; do
-            mode=644
-            if [[ $file == hoverpop-helper ]]; then mode=755; fi
-            install -m "$mode" -T "$payload/$file" "$target/$file"
+            install -m 644 -T "$payload/$file" "$target/$file"
+        done
+        for file in "${obsolete[@]}"; do
+            rm -f -- "$target/$file"
         done
         ;;
     uninstall)
         [[ -d $target ]] || exit 0
-        for file in "${files[@]}"; do rm -f -- "$target/$file"; done
+        for file in "${files[@]}" "${obsolete[@]}"; do rm -f -- "$target/$file"; done
         rm -f -- "$target/$marker"
         rmdir --ignore-fail-on-non-empty "$target/i18n" "$target"
         ;;

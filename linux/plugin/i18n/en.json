@@ -2,6 +2,9 @@
   "copy": "Copy",
   "pause": "Pause",
   "resume": "Resume",
+  "disable_in_app": "Disable in %1",
+  "disable_fullscreen": "Disable in fullscreen",
+  "disabled_in_app_tooltip": "HoverPop disabled in %1",
   "quit": "Quit HoverPop",
   "paused": "HoverPop paused",
   "stopped": "HoverPop stopped"

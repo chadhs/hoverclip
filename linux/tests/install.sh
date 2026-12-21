@@ -11,9 +11,12 @@ mkdir -p "$other" "$target"
 echo original > "$other/engine.lua"
 if bash hoverpop-plugin install "build/$id" 2>/dev/null; then exit 1; fi
 rmdir "$target"
+# Simulate upgrading from an earlier release that shipped hoverpop-helper.
+mkdir -p "$target"
+touch "$target/.hoverpop-local" "$target/hoverpop-helper"
 for _ in 1 2; do bash hoverpop-plugin install "build/$id"; done
 diff -r -x .hoverpop-local "build/$id" "$target"
-[[ -x $target/hoverpop-helper ]]
+[[ ! -e $target/hoverpop-helper ]]
 omarchy plugin validate "$target"
 bash hoverpop-plugin uninstall
 bash hoverpop-plugin uninstall

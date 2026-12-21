@@ -1,120 +1,205 @@
-local x, y, keys, events, timers = 10, 20, {}, {}, {}
+local events, timers, bindings, hooks = {}, {}, {}, {}
+local x, y, keys = 100, 100, {}
+local win = { address = "A", pid = 123, class = "chromium", fullscreen = 0, monitor = { scale = 1.6 }, at = { x = 0, y = 0 }, size = { x = 800, y = 600 } }
+local mon = { name = "DP-1", x = -2400, y = 0, scale = 2 }
 local layers = {}
-local win = { size={x=4000,y=1350},monitor={scale=1.6}, address = "A", pid = 123, at = {x = -2400, y = 0} }
-local bindings = { omapop = true }
-local key, hooks = nil, {}
+local bindings_ext = { omapop = true }
 hl = {
-  bind = function(name, fn, opts)
-    assert(opts.non_consuming and opts.ignore_mods)
-    if opts.release then name = name .. ".up" end
-    assert(not bindings[name])
-    bindings[name] = fn
-    return {}
+  on = function(name, fn) hooks[name] = fn; return { remove = function() hooks[name] = nil end } end,
+  bind = function(k, fn, o)
+    local key = k .. (o.release and ".up" or "")
+    assert(o.non_consuming and o.ignore_mods and o.description:match("^HoverPop #"))
+    bindings[key] = fn
+    return { remove = function() bindings[key] = nil end }
   end,
-  on = function(name, fn)
-    assert(not hooks[name])
-    hooks[name] = fn
-    if name == "input.keyboard.key" then key = fn end
-    return {}
-  end,
-  timer = function(fn, opts) timers[opts.timeout] = fn end,
-  get_layers = function() return layers end,
+  unbind = function() error("must not unbind shared mouse keys") end,
+  dispatch = function(e) events[#events + 1] = e end,
+  dsp = { event = function(s) return s end },
+  timer = function(fn, o) timers[o.timeout] = fn end,
+  get_cursor_pos = function() return { x = x, y = y } end,
   get_active_window = function() return win end,
-  get_cursor_pos = function() return {x=x, y=y} end,
-  get_monitor_at_cursor = function() return {name="DP-1",x=-2400,y=0,scale=2} end,
-  is_key_down = function(k) return keys[k] end,
-  dsp = {event = function(s) return s end},
-  dispatch = function(s) table.insert(events, s) end
+  get_monitor_at_cursor = function() return mon end,
+  get_layers = function() return layers end,
+  is_key_down = function(k) return keys[k] or false end
 }
 instance = 1
 dofile("plugin/engine.lua")
-local press, release = bindings["mouse:272"], bindings["mouse:272.up"]
-local function click(dx,dy)
-  press(); x=x+(dx or 0); y=y+(dy or 0); release()
-end
 local function last(kind)
-  assert(events[#events]:find("|"..kind.."|",1,true), events[#events])
+  assert(#events > 0 and events[#events]:match("^hoverpop|%d+|" .. kind .. "|"),
+         "expected " .. kind .. ", got " .. tostring(events[#events]))
 end
-local function silent(fn)
-  local n = #events; fn(); assert(#events == n)
+local function has_kind_since(start_idx, kind)
+  for i = start_idx + 1, #events do
+    if events[i]:match("^hoverpop|%d+|" .. kind .. "|") then return true end
+  end
+  return false
 end
+local function silent_all(fn)
+  local n = #events
+  fn()
+  assert(#events == n, "expected zero events, got " .. tostring(events[#events]))
+end
+local function no_inspect(fn)
+  local n = #events
+  fn()
+  assert(not has_kind_since(n, "inspect"), "expected no inspect event, got " .. tostring(events[#events]))
+end
+local press, release = bindings["mouse:272"], bindings["mouse:272.up"]
+local key = hooks["input.keyboard.key"]
+local function click(dx, dy)
+  press()
+  x, y = x + (dx or 0), y + (dy or 0)
+  release()
+end
+last("ready")
+no_inspect(function() click(2, 2); timers[450]() end)
 for _, name in ipairs({"window.active", "workspace.active", "workspace.special_active", "monitor.focused"}) do
-  silent(function()
-    press(); hooks[name](); hooks[name](); x=x+8; release()
+  no_inspect(function()
+    press(); hooks[name](); hooks[name](); x = x + 8; release()
     click(); hooks[name](); hooks[name](); click(); hooks[name]()
   end)
 end
-layers={{layer=3, mapped=true, keyboard_interactivity=2,x=0,y=0,w=700,h=300}}
-silent(function() click(8) end)
-layers={}
-silent(function()
-  press(); x=x+10; layers={{layer=2,mapped=true,keyboard_interactivity=1,x=0,y=0,w=700,h=300}}; release()
-  layers={}
-  local old=x; x=2000; click(10); x=old
+
+-- Interactive overlays (keyboard_interactivity > 0) must still block gestures.
+layers = {{ namespace = "omarchy-menu", layer = 3, mapped = true, keyboard_interactivity = 2, x = 0, y = 0, w = 700, h = 300 }}
+silent_all(function() click(8) end)
+layers = {}
+no_inspect(function()
+  press(); x = x + 10
+  layers = {{ namespace = "launcher", layer = 2, mapped = true, keyboard_interactivity = 1, x = 0, y = 0, w = 700, h = 300 }}
+  release()
+  layers = {}
+  local old = x; x = 2000; click(10); x = old
 end)
-silent(function() release(); key(65, 0, 1); click(2,2); timers[450](); click() end)
+
+-- Malformed layer metadata must fail closed.
+layers = {{ namespace = "broken", layer = 3, mapped = true, x = 0, y = 0, w = 700, h = 300 }}
+silent_all(function() click(8) end)
+layers = {}
+
+-- Click-through Omarchy overlays (keyboard_interactivity == 0) must NOT block underlying windows.
+layers = {
+  { namespace = "omarchy-notifications", layer = 3, mapped = true, keyboard_interactivity = 0, x = 0, y = 0, w = 800, h = 600 },
+  { namespace = "omarchy-dock", layer = 2, mapped = true, keyboard_interactivity = 0, x = 0, y = 0, w = 800, h = 600 }
+}
+click(6); last("inspect"); assert(events[#events]:match("|drag$"))
+bindings["mouse:273"](); last("cancel")
+layers = {}
+
+-- Gesture detection: single click, double click, drag, shift-click, key dismissal.
+no_inspect(function() release(); key(65, 0, 1); click(2, 2); timers[450](); click() end)
 click(); last("inspect"); assert(events[#events]:match("|click$"))
+-- Multi-click should have emitted press|1 on the second click.
+assert(events[#events - 1]:match("|press|%d+|1$"))
 click(); last("inspect")
 key(77, 0, 1); last("cancel")
 assert(not events[#events]:match("77"))
 click(3); last("inspect"); assert(events[#events]:match("|drag$"))
+assert(events[#events - 1]:match("|press|%d+|0$"))
 bindings.mouse_up(); last("cancel")
 keys.Shift_R = true; click(); last("inspect")
 assert(events[#events]:match("|extend$"))
 keys.Shift_R = false
+
 local function arm(engine)
-  engine.confirm(engine.serial, x+10, y, 42, 30)
+  engine.confirm(engine.serial, x + 10, y, 42, 30)
   last("armed")
-  x=x+10
+  x = x + 10
 end
 local e = __chadhs_hoverpop.current
-local proposed=x+10
-x=proposed+4
-e.confirm(e.serial, proposed,y,42,30); last("cancel")
+local proposed = x + 10
+x = proposed + 4
+e.confirm(e.serial, proposed, y, 42, 30); last("cancel")
 click(8); arm(e)
-silent(function() click(1); e.confirm(e.serial-1) end)
+no_inspect(function() click(1); e.confirm(e.serial - 1) end)
 e.confirm(e.serial); last("commit")
 bindings["mouse:273"](); last("cancel")
-silent(function()
+
+-- Modifiers and window switches cancel gestures.
+silent_all(function()
   keys.Super_L = true; click(8); keys.Super_L = false
-  press(); win.address = "B"; x=x+20; release()
-  click(); win.address = "C"; click()
-  press(); key(123, 0, 1); x=x+8; release()
 end)
-click(8); arm(e); click(); click()
-e.confirm(e.serial); last("cancel")
+no_inspect(function()
+  press(); win.address = "B"; x = x + 20; release()
+  click(); win.address = "C"; click()
+  press(); key(123, 0, 1); x = x + 8; release()
+end)
 click(8); arm(e)
-x=x+42; click(); last("cancel")
-click(10); win.pid=456; e.confirm(e.serial); last("cancel")
-instance=2; dofile("plugin/engine.lua"); e.stop()
+local n_dbl = #events
+click(); click()
+assert(has_kind_since(n_dbl, "cancel"), "second click where button was must cancel")
+local n_cfm = #events
+e.confirm(e.serial)
+assert(#events == n_cfm, "confirm after cancel must not commit")
+click(8); arm(e)
+local n_outside = #events
+x = x + 42; click()
+assert(has_kind_since(n_outside, "cancel"), "outside click must cancel armed popup")
+click(10); win.pid = 456; e.confirm(e.serial); last("cancel")
+
+-- Fullscreen and per-app exclusions must produce zero IPC events.
+local function to_hex(s)
+  return (s:gsub(".", function(c) return string.format("%02x", c:byte()) end))
+end
+e.configure(1, to_hex("steam_app_*,gamescope,FortniteClient-Win64-Shipping.exe"))
+
+-- Maximized window (fullscreen == 1) stays active; true fullscreen (fullscreen == 2) is suppressed.
+win.fullscreen = 1
+click(6); last("inspect")
+bindings["mouse:273"](); last("cancel")
+
+win.fullscreen = 2
+silent_all(function() click(8); click(); click() end)
+e.configure(0, to_hex("steam_app_*,gamescope"))
+click(8); last("inspect")
+bindings["mouse:273"](); last("cancel")
+win.fullscreen = 0
+e.configure(1, to_hex("steam_app_*,gamescope,FortniteClient-Win64-Shipping.exe"))
+
+-- Wildcard and case-insensitive exact class exclusions suppress all events.
+for _, cls in ipairs({ "steam_app_12345", "STEAM_APP_999", "Gamescope", "fortniteclient-win64-shipping.exe" }) do
+  win.class = cls
+  silent_all(function() click(10); click(); click() end)
+end
+win.class = "chromium"
+click(8); last("inspect")
+-- Adding the active window to exclusions while pending must cancel immediately.
+e.configure(1, to_hex("chromium"))
+last("cancel")
+e.configure(1, to_hex("steam_app_*,gamescope"))
+
+-- Instance replacement, lease expiry, binding repair, double-click-and-drag.
+instance = 2; dofile("plugin/engine.lua"); e.stop()
 click(10); last("inspect")
 assert(events[#events]:match("^hoverpop|2|inspect|1|DP%-1|%-2400|0|1%.6|456|"))
-local current=__chadhs_hoverpop.current
-current.expires=0; timers[10000]()
+local current = __chadhs_hoverpop.current
+current.expires = 0; timers[10000]()
 assert(not __chadhs_hoverpop.current)
-instance=3; dofile("plugin/engine.lua")
-current=__chadhs_hoverpop.current
+instance = 3; dofile("plugin/engine.lua")
+current = __chadhs_hoverpop.current
 current.renew(); last("ready")
-bindings["mouse:272"]=nil
-bindings["mouse:272.up"]=nil
-current.repair(1,2)
+bindings["mouse:272"] = nil
+bindings["mouse:272.up"] = nil
+current.repair(1, 2)
 assert(bindings["mouse:272"] and bindings["mouse:272.up"])
-press,release=bindings["mouse:272"],bindings["mouse:272.up"]
+press, release = bindings["mouse:272"], bindings["mouse:272.up"]
 click(4); last("inspect")
 arm(current)
 timers[5500]()
 click(4); last("inspect")
-click(4); arm(current)
-press(); x=x+55; release(); last("cancel")
-local omapop={namespace="omapop",layer=3,keyboard_interactivity=0,mapped=true,x=0,y=0,w=700,h=300}
-click(4); layers={omapop}
+arm(current)
+press(); x = x + 55; release(); last("cancel")
+
+local omapop = { namespace = "omapop", layer = 3, keyboard_interactivity = 0, mapped = true, x = 0, y = 0, w = 700, h = 300 }
+layers = { omapop }
+click(4); last("inspect")
 arm(current)
 bindings.mouse_down(); last("cancel")
-silent(function() click(8) end)
-layers={}
+layers = {}
+
 click(); click(25); last("inspect")
 assert(events[#events]:match("|click$"), "double-click drag should retain word selection")
 current.stop()
-silent(function() click(20); key(88,0,1) end)
-assert(bindings.omapop)
-print("gesture and lifecycle tests passed")
+silent_all(function() click(20); key(88, 0, 1) end)
+assert(bindings_ext.omapop)
+print("gesture, exclusion and lifecycle tests passed")
