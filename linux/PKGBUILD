@@ -9,7 +9,7 @@ license=('BSD-3-Clause')
 depends=('omarchy' 'quickshell' 'hyprland' 'wl-clipboard' 'jq' 'xdg-utils' 'util-linux')
 checkdepends=('lua' 'nodejs')
 source=("$pkgname-$pkgver.tar.gz")
-sha256sums=('c105053f280743060eb6d6d7a31b75965e96fc0ca1414fd62d65b17fee631ff4')
+sha256sums=('fef19a17b55edf55e5f5fd1666e3507890877df136781aafeff91e831fc2de6c')
 
 build() {
     cd "$pkgname-$pkgver"

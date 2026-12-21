@@ -59,6 +59,8 @@ PanelWindow {
         Text {
             id: label
             anchors.centerIn: parent
+            width: parent.width - 14
+            elide: Text.ElideRight
             text: button.tip
             textFormat: Text.PlainText
             font.family: Style.font.family

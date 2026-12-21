@@ -88,8 +88,18 @@ Item {
     }
 
     function wildcardMatch(text, pattern) {
-        const escaped = pattern.toLowerCase().replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")
-        return new RegExp("^" + escaped + "$").test(text.toLowerCase())
+        // Match literal runs between stars without regex backtracking.
+        const cls = text.toLowerCase()
+        const parts = pattern.toLowerCase().split("*")
+        if (parts.length === 1) return cls === parts[0]
+        if (!cls.startsWith(parts[0]) || !cls.endsWith(parts[parts.length - 1])) return false
+        let pos = parts[0].length
+        for (let i = 1; i < parts.length - 1; i++) {
+            pos = cls.indexOf(parts[i], pos)
+            if (pos < 0) return false
+            pos += parts[i].length
+        }
+        return pos <= cls.length - parts[parts.length - 1].length
     }
 
     function matchingExclusion(appClass, csv) {
@@ -250,21 +260,26 @@ Item {
         try { checkBindings(audit.ticket, JSON.parse(output)) } catch (_) {}
     }
 
+    function applyWindowSeed(raw) {
+        const parts = raw.replace(/[\r\n]+$/, "").split("\t")
+        if (!activeAppClass) activeAppClass = sanitizeClass(parts[0])
+        if (!activeWindowAddress) activeWindowAddress = address(parts[1])
+    }
+
     function seedActiveWindow() {
         if (!active || activeProbe.running) return
+        activeProbe.stale = false
         activeProbe.running = true
     }
 
     Process {
         id: activeProbe
+        property bool stale: false
         command: ["/usr/bin/timeout", "2", "/usr/bin/bash", "-o", "pipefail", "-c",
                   "/usr/bin/hyprctl -j activewindow | /usr/bin/jq -r  '[.class // \"\",.address // \"\"] | @tsv'"]
         stdout: StdioCollector { id: activeClassOut }
         onExited: (code, status) => {
-            if (code !== 0) return
-            const parts = activeClassOut.text.trim().split("\t")
-            if (!root.activeAppClass) root.activeAppClass = root.sanitizeClass(parts[0])
-            if (!root.activeWindowAddress && parts[1]) root.activeWindowAddress = root.address(parts[1])
+            if (code === 0 && !stale) root.applyWindowSeed(activeClassOut.text)
         }
     }
 
@@ -488,10 +503,8 @@ Item {
             ack.stop()
             retries = 0
             heartbeat.restart()
-            if (f[3] === "0" && f[4] === "installed") {
-                syncConfig()
-                auditBindings()
-            }
+            if (f[4] === "installed" || f[4] === "unconfigured") syncConfig()
+            if (f[4] === "installed") auditBindings()
             return
         }
         const serial = Number(f[3])
@@ -611,6 +624,10 @@ Item {
     function perform(action) {
         if (phase !== "visible") return
         if (!validSelection()) { dismiss(); return }
+        if (action === "padding") {
+            callEngine("retain", [gesture.serial])
+            return
+        }
         if (popup.confirming) {
             if (action !== "open") { dismiss(); return }
         } else if (!popup.actions.includes(action)) return
@@ -621,8 +638,9 @@ Item {
         if (action === "link" || action === "open" || action === "search") {
             const urls = action === "search" ? [searchUrl] : links
             dismiss()
-            openQueue = urls
-            launchNext()
+            const idle = !openQueue.length
+            openQueue = openQueue.concat(urls)
+            if (idle) launchNext()
             return
         }
         if (action === "paste") { edit(false); return }
@@ -653,9 +671,12 @@ Item {
         } else if (name === "activewindow") {
             const comma = data.indexOf(",")
             const cls = sanitizeClass(comma >= 0 ? data.slice(0, comma) : data)
-            if (cls) activeAppClass = cls
+            activeProbe.stale = true
+            activeAppClass = cls
         } else if (name === "activewindowv2") {
+            activeProbe.stale = true
             const addr = address(data)
+            if (!addr) activeAppClass = ""
             if (addr && addr === activeWindowAddress) return
             activeWindowAddress = addr
             pressIsChain = false
