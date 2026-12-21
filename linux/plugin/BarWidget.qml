@@ -70,6 +70,7 @@ BarWidget {
             toggle.contentWidth,
             appRow.visible ? appRow.contentWidth : 0,
             fullscreenRow.contentWidth,
+            settingsRow.contentWidth,
             quitRow.contentWidth))
         contentHeight: fittedContentHeight(rows.implicitHeight)
         Column {
@@ -100,6 +101,16 @@ BarWidget {
                 onTriggered: {
                     root.close()
                     if (root.service) root.service.setDisableInFullscreen(!root.disableInFullscreen)
+                }
+            }
+            PopupMenuRow {
+                id: settingsRow
+                text: strings.t("settings")
+                onTriggered: {
+                    root.close()
+                    if (!root.service || !root.bar || !root.bar.shell) return
+                    root.service.settingsAnchor = root
+                    root.bar.shell.summon(root.moduleName, "")
                 }
             }
             PopupMenuRow {

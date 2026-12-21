@@ -8,11 +8,13 @@
   "description": "Search, open links and edit mouse-selected text in Omarchy.",
   "kinds": [
     "service",
-    "bar-widget"
+    "bar-widget",
+    "panel"
   ],
   "entryPoints": {
     "service": "Service.qml",
-    "barWidget": "BarWidget.qml"
+    "barWidget": "BarWidget.qml",
+    "panel": "Panel.qml"
   },
   "service": {
     "displayName": "HoverPop",

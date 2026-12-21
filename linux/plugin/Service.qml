@@ -16,6 +16,7 @@ Item {
     property bool paused: false
     property bool stopped: false
     // The third-party service facade does not publish lock state.
+    property Item settingsAnchor: null
     property QtObject hostBar: null
     property var widgetSettings: null
     readonly property bool active: !!shell && !!hostBar && hostBar.sessionLocked === false && !paused && !stopped
@@ -151,12 +152,15 @@ Item {
         next.disableInFullscreen = disableInFullscreen
         next.excludedApps = excludedApps
         for (const key in patch) next[key] = patch[key]
-        widgetSettings = next
         const target = hostBar && hostBar.shell && typeof hostBar.shell.updateEntryInline === "function"
             ? hostBar.shell
             : shell && typeof shell.updateEntryInline === "function" ? shell : null
-        if (target) target.updateEntryInline(pluginId, next)
+        if (!target) return false
+        const changed = Object.keys(patch).some(key => base[key] !== next[key])
+        if (changed && target.updateEntryInline(pluginId, next) === false) return false
+        widgetSettings = next
         syncConfig()
+        return true
     }
 
     function setDisableInFullscreen(value) {

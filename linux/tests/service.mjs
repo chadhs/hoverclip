@@ -417,3 +417,59 @@ for (const effect of ["failed","stale","focus"]) {
     assert.ok(!h.calls.some(c=>c[0]==="edit"))
 }
 console.log("service, primary correlation, exclusions and placement tests passed")
+
+// Exercise the panel's actual open/save handlers across a service restart.
+const panelSource = readFileSync("plugin/Panel.qml","utf8")
+function preferences(svc) {
+    const context = vm.createContext({
+        service:svc, shell:{hide(){}}, Actions, Web, strings:{t:key=>key},
+        Qt:{callLater:fn=>fn()}, opened:false, validSearch:true, view:{contentY:0},
+        custom:{text:""}, entry:{text:"",clear(){this.text=""}},
+    })
+    vm.runInContext([...panelSource.matchAll(/^    function [^]*?^    }/gm)].map(m=>m[0]).join("\n"),context)
+    context.open("")
+    return context
+}
+const prefs = harness()
+prefs.settings = prefs.widgetSettings = {searchEngine:"Bing",terminalClasses:"foot,myterm"}
+prefs.activeAppClass="game"
+let panel = preferences(prefs)
+panel.engine="Kagi"
+panel.close()
+assert.equal(prefs.inlineUpdates.length,0)
+panel.open("")
+assert.equal(panel.engine,"Bing")
+panel.validSearch=false
+panel.save()
+assert.equal(prefs.inlineUpdates.length,0)
+panel.validSearch=true
+panel.order=Actions.move(panel.order,3,-1)
+panel.disabled=["paste"]
+panel.fullscreen=false
+panel.addClass(panel.currentClass)
+panel.addClass("GAME")
+panel.engine="Custom"
+panel.custom.text="https://example.org/?q=***"
+panel.save()
+assert.equal(prefs.inlineUpdates.length,1)
+const persisted = JSON.parse(JSON.stringify(prefs.inlineUpdates[0][1]))
+assert.equal(persisted.terminalClasses,"foot,myterm")
+const restored = harness()
+restored.settings=restored.widgetSettings=persisted
+restored.disableInFullscreen=persisted.disableInFullscreen
+restored.excludedApps=persisted.excludedApps
+panel=preferences(restored)
+assert.equal(panel.order.join(","),"link,search,copy,cut,paste")
+assert.equal(panel.disabled.join(","),"paste")
+assert.equal(panel.engine,"Custom")
+assert.equal(panel.custom.text,"https://example.org/?q=***")
+assert.equal(panel.excluded.length,5)
+assert.equal(panel.fullscreen,false)
+panel.addClass("bad,class")
+assert.equal(panel.errorMessage,"invalid_class")
+restored.settings={searchEngine:"Brave"}
+panel.save()
+assert.equal(panel.errorMessage,"conflict")
+assert.equal(restored.inlineUpdates.length,0)
+assert.match(panelSource,/textFormat: Text.PlainText/)
+console.log("panel persistence, cancellation, validation and concurrent edits passed")

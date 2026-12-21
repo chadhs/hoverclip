@@ -5,7 +5,7 @@ id=io.github.chadhs.hoverpop
 target="${HOME:?}/.config/omarchy/plugins/$id"
 payload=${2:-/usr/share/hoverpop/$id}
 marker=.hoverpop-local
-files=(BarWidget.qml Toolbar.qml WebActions.js Actions.js Popup.qml Service.qml Placement.js engine.lua
+files=(BarWidget.qml Panel.qml Toolbar.qml WebActions.js Actions.js Popup.qml Service.qml Placement.js engine.lua
        i18n/en.json manifest.json)
 obsolete=(hoverpop-helper CopyButton.qml)
 
