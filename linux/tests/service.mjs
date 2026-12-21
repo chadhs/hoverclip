@@ -480,6 +480,7 @@ function preferences(svc) {
         provider:{value:""}, custom:{text:""}, entry:{text:"",clear(){this.text=""}},
     })
     vm.runInContext([...panelSource.matchAll(/^    function [^]*?^    }/gm)].map(m=>m[0]).join("\n"),context)
+    context.root = context
     context.open("")
     return context
 }
@@ -555,4 +556,36 @@ guardPanel.open("")
 assert.equal(guardPanel.opened,true)
 assert.equal(detached.settingsAnchor.name,"fallback")
 
+
+// Saving a built-in provider must not persist a rejected custom URL.
+for (const previous of ["https://example.org/search?q=***", ""]) {
+    for (const rejected of ["https://demo:placeholder@example.org/?q=***", "http://example.org/***", ""]) {
+        const sample = harness()
+        sample.settings = sample.widgetSettings = {searchEngine:"Custom",customSearchURL:previous}
+        const draft = preferences(sample)
+        const binding = panelSource.match(/readonly property bool validSearch: (.*)/)[1]
+        Object.defineProperty(draft, "validSearch", {get(){return vm.runInContext(binding,draft)}})
+        draft.custom.text = rejected
+        assert.equal(draft.validSearch,false)
+        draft.save()
+        assert.equal(sample.inlineUpdates.length,0)
+        draft.engine = "Bing"
+        assert.equal(draft.validSearch,true)
+        draft.save()
+        assert.equal(sample.inlineUpdates[0][1].searchEngine,"Bing")
+        assert.equal(sample.inlineUpdates[0][1].customSearchURL,previous)
+    }
+}
+const failed = harness()
+const pending = preferences(failed)
+pending.entry.text = "unfinished"
+pending.save()
+assert.equal(pending.errorMessage,"unfinished")
+assert.equal(failed.inlineUpdates.length,0)
+pending.entry.clear()
+failed.hostBar.shell.updateEntryInline = () => false
+pending.save()
+assert.equal(pending.errorMessage,"save_failed")
+assert.equal(pending.opened,true)
+assert.equal(failed.widgetSettings,null)
 console.log("panel persistence, cancellation, validation and concurrent edits passed")

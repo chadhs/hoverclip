@@ -63,13 +63,17 @@ Item {
     function close() {
         if (!opened) return
         opened = false
-        Qt.callLater(function() {
-            if (!opened && shell) shell.hide("io.github.chadhs.hoverpop")
-        })
+        Qt.callLater(root.finishHide)
     }
+
+    // Let the shell finish delivering queued summons before unloading us.
+    function finishHide() {
+        if (!opened && shell) shell.hide("io.github.chadhs.hoverpop")
+    }
+
     function dismiss() {
         if (opened) close()
-        else if (shell) shell.hide("io.github.chadhs.hoverpop")
+        else Qt.callLater(root.finishHide)
     }
 
     function reorder(index, delta) {
@@ -102,6 +106,16 @@ Item {
         if (fromEntry) entry.clear()
     }
 
+    function removeClass(index) {
+        excluded = excluded.filter((_, i) => i !== index)
+        Qt.callLater(function() {
+            if (!opened) return
+            const next = rules.count ? rules.itemAt(Math.min(index, rules.count - 1)) : null
+            if (next) next.focusRemove()
+            else entry.forceActiveFocus()
+        })
+    }
+
     function save() {
         if (!validSearch || !service) return
         if (entry.text.trim()) {
@@ -116,7 +130,10 @@ Item {
             actionOrder: order.join(","),
             disabledActions: disabled.join(","),
             searchEngine: engine,
-            customSearchURL: custom.text,
+            // Built-in engines accept any draft. Validate the template
+            // separately so hiding the field cannot save a rejected URL.
+            customSearchURL: Web.template("Custom", custom.text)
+                || Web.template("Custom", service.settings.customSearchURL),
             excludedApps: excluded.join(","),
             disableInFullscreen: fullscreen
         })
@@ -267,13 +284,17 @@ Item {
                         }
 
                         Section { text: strings.t("search_engine") }
-                        Dropdown {
-                            id: provider
-                            onActiveFocusChanged: root.reveal(this)
+                        FocusScope {
                             Layout.fillWidth: true
-                            showLabel: false
-                            options: Web.engineNames()
-                            onChanged: value => root.engine = value
+                            implicitHeight: provider.implicitHeight
+                            onActiveFocusChanged: root.reveal(this)
+                            Dropdown {
+                                id: provider
+                                anchors.fill: parent
+                                showLabel: false
+                                options: Web.engineNames()
+                                onChanged: value => root.engine = value
+                            }
                         }
                         TextField {
                             id: custom
@@ -321,6 +342,9 @@ Item {
                             Layout.fillWidth: true
                             TextField {
                                 id: entry
+                                // Keep one extra character so oversized input
+                                // fails validation instead of saving a prefix.
+                                maximumLength: 129
                                 foreground: root.ink
                                 onActiveFocusChanged: root.reveal(this)
                                 Layout.fillWidth: true
@@ -335,9 +359,11 @@ Item {
                             }
                         }
                         Repeater {
+                            id: rules
                             model: root.excluded
                             delegate: RowLayout {
                                 id: rule
+                                function focusRemove() { removeButton.forceActiveFocus() }
                                 required property string modelData
                                 required property int index
                                 Layout.fillWidth: true
@@ -347,9 +373,10 @@ Item {
                                     Layout.leftMargin: root.gap
                                 }
                                 Control {
+                                    id: removeButton
                                     text: "×"
                                     tooltipText: strings.t("remove")
-                                    onClicked: root.excluded = root.excluded.filter((_, i) => i !== rule.index)
+                                    onClicked: root.removeClass(rule.index)
                                 }
                             }
                         }
