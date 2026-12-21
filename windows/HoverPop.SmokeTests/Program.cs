@@ -116,6 +116,7 @@ internal static class Program
                     {
                         RunClipboardSmokeChecks(app.Dispatcher, hwnd);
                     }
+                    app.Dispatcher.Invoke(RunSettingsChecks);
                     exitCode = 0;
                 }
                 catch (Exception ex)
@@ -173,6 +174,39 @@ internal static class Program
         string? envValue = Environment.GetEnvironmentVariable(ClipboardOptInEnvVar);
         return string.Equals(envValue, "1", StringComparison.OrdinalIgnoreCase) ||
                string.Equals(envValue, "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void RunSettingsChecks()
+    {
+        var settings = new Preferences();
+        var window = new SettingsWindow(settings, next => settings = next);
+        var popup = new ToolbarPopupWindow();
+        try
+        {
+            window.Show();
+            window.Engine.SelectedItem = SearchEngine.Bing;
+            window.Appearance.SelectedItem = ToolbarAppearance.Light;
+            var row = (DockPanel)window.Rows.Children[3];
+            ((Button)row.Children[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (settings.Order[2] != HoverPopAction.Copy || settings.Engine != SearchEngine.Bing)
+            {
+                throw new InvalidOperationException("Settings did not apply immediately.");
+            }
+
+            var snapshot = new SelectionSnapshot(1, 2, [3], "hello", null, default);
+            popup.ShowAt(new ScreenPoint(100, 100), ToolbarActions.ForSelection(snapshot, [], settings));
+            if (popup.ButtonsPanel.Children[1] != popup.CopyButton ||
+                popup.SearchButton.ToolTip as string != "Search Bing" ||
+                ((System.Windows.Media.SolidColorBrush)popup.Toolbar.Background).Color.R != 255)
+            {
+                throw new InvalidOperationException("Popup did not reflect the configured order, engine and theme.");
+            }
+        }
+        finally
+        {
+            popup.Close();
+            window.Close();
+        }
     }
 
     private static void RunClipboardSmokeChecks(Dispatcher dispatcher, nint fixtureHwnd)
@@ -418,6 +452,13 @@ internal static class Program
         AutomationElement embeddedButton = FindByAutomationIdWithRetry(root, "EmbeddedButton");
         AutomationElement outsideButton = FindByAutomationIdWithRetry(root, "OutsideButton");
         int[] documentRuntimeId = documentElement.GetRuntimeId();
+
+        var excluded = UiaSelectionReader.Probe(embeddedButton, null, simulatedOwnPid,
+            CancellationToken.None, pid => pid != Environment.ProcessId);
+        if (excluded.Status != SelectionReadStatus.Excluded || excluded.Text != null)
+        {
+            throw new InvalidOperationException("An excluded provider must be skipped even inside an allowed host.");
+        }
 
         // 5. Focus on a child without TextPattern: the reader walks up to the document.
         UiaSelectionReader.SelectionProbe fromChild = UiaSelectionReader.Probe(

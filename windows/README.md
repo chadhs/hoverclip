@@ -1,15 +1,26 @@
 # HoverPop for Windows (Prototype)
 
-Standalone .NET 10 WPF prototype for Windows 11 (x64) with zero third-party runtime dependencies. Select text by dragging or double-clicking to show a small, non-activating toolbar near the cursor with **Open link**, **Search**, **Cut**, **Copy**, and **Paste**.
+Standalone .NET 10 WPF prototype for Windows 11 (x64) with zero third-party runtime dependencies. Select text by dragging, double-clicking, or Shift-clicking to show a small, non-activating toolbar near the cursor with **Open link**, **Search**, **Cut**, **Copy**, and **Paste**.
 
 ## Using HoverPop
 
 - **Open link** appears when the selection contains a web address. It opens each distinct HTTP or HTTPS address in your default browser, in selection order. HoverPop asks before opening more than five links. Bare domains like `example.com` open over HTTPS. Link detection matches the macOS app and shares its test cases.
-- **Search** sends the selected text to Google in your default browser.
+- **Search** sends the selected text to your chosen search engine in your default browser.
 - **Cut** and **Paste** send the app's own `Ctrl+X` and `Ctrl+V` shortcuts. Paste replaces the selected text in an editable field. Read-only views, such as a web page, ignore them. Terminals (Windows Terminal and the console host) don't show **Cut** because `Ctrl+X` is a shell key there. When keyboard focus is in a different control from the selection (for example, a chat box that keeps focus while you select a message), HoverPop shows neither, because the shortcut would reach the focused control.
 - **Copy** writes the selected text to the clipboard as plain Unicode text.
 
 Works in apps that expose their selection through UI Automation, such as Notepad, Outlook, and Windows Terminal. Chromium-based browsers and apps (Microsoft Edge, Google Chrome, Electron apps such as T3 Code, and WebView2 apps) expose the selection on the page document, which HoverPop also searches. VS Code's editor draws its own selection and exposes it only with `editor.accessibilitySupport` turned on.
+
+## Settings
+
+Right-click the HoverPop tray icon and choose **Settings…**. Changes apply immediately and are saved in `%LOCALAPPDATA%\HoverPop\settings.json`. If HoverPop cannot read the file, it stops before monitoring selections. Repair it or rename it to start with defaults and re-add your exclusions.
+
+- **Toolbar appearance** offers Dark (default), Light, and Automatic. Automatic checks the Windows app theme each time the toolbar appears.
+- **Search engine** offers Google (default), DuckDuckGo, Bing, Brave, Kagi, and Custom. Use one `***` in an HTTPS path or query, such as `https://example.com/search?q=***`. Search stays hidden until the template is valid.
+- **Actions** lets you hide buttons and reorder them with the arrows. The top action appears on the left. If none apply, the toolbar stays hidden.
+- **Excluded apps** skips selection reads for matching executable names regardless of folder or capitalization. Choose **Add applications…** and select one or more `.exe` files. Select an entry and choose **Remove** to undo it. HoverPop checks both the foreground app and the focused control. Apps that share an excluded host executable are skipped together.
+
+Toggle **Launch at Login** in the tray menu to register the current executable for your Windows account. If you move the portable folder, toggle it off and back on from the new location. Windows Startup Apps can also disable automatic launch.
 
 ## Prerequisites
 
@@ -55,19 +66,18 @@ Launch `HoverPop.exe` from the published folder. A tray icon appears in the Wind
 
 - **No passive clipboard access:** HoverPop never reads the clipboard. It writes plain Unicode text only when you click **Copy**. **Cut** and **Paste** let the source app use the clipboard through its own shortcuts.
 - **Shortcuts:** **Cut** and **Paste** send one `Ctrl+X` or `Ctrl+V` chord to the source window after revalidation. If Shift, Ctrl, Alt, or Windows is held down, HoverPop does nothing rather than send a different shortcut.
-- **Browser actions:** **Search** sends the selection to Google through your default browser. **Open link** passes only validated HTTP and HTTPS addresses to Windows to open.
+- **Browser actions:** **Search** sends the selection to your chosen search engine through your default browser. **Open link** passes only validated HTTP and HTTPS addresses to Windows to open.
 - **Single-attempt clipboard write:** Clicking **Copy** prepares a movable `CF_UNICODETEXT` buffer before opening the clipboard with HoverPop's valid non-null hidden popup HWND, re-checks cancellation and foreground focus immediately before mutation, and performs a single Win32 `OpenClipboard` -> `EmptyClipboard` -> `SetClipboardData` -> `CloseClipboard` attempt with no retries. Ownership transfers only on `SetClipboardData` success; all resources are released on failure. If another app holds the clipboard lock, HoverPop fails gracefully without retrying, blocking, or reading the clipboard.
 - **Revalidation before every action:** Clicking any button re-checks the foreground window, the identity of the element holding the selection, password status, selected text, selection range (when the app supports range comparison), and that keyboard focus hasn't moved away from the selection. It verifies the foreground window again immediately before acting.
-- **No logging:** HoverPop does not log, store, or transmit selected text.
+- **Privacy:** HoverPop never saves selections in settings. The temporary keyboard hook dismisses a pending or visible toolbar on key-down without inspecting which key was pressed.
 - **Dismissal:** Outside clicks (including clicks in the transparent shadow margin outside the toolbar), mouse wheel scrolling, window focus loss, or 5 seconds of inactivity dismiss the toolbar and cancel any in-flight reads, revalidations, or actions that haven't started. Once you confirm opening more than five links, they open even though the confirmation took the focus.
 
 ## Limitations
 
-- **No settings yet:** The toolbar uses the default action order and Google search. Settings, app exclusions, and other search engines are not included yet. The tray menu offers **Quit HoverPop**.
 - **UI Automation `TextPattern` only:** HoverPop looks for a single non-blank `TextPattern` selection on the focused element, its ancestors, and, when the pointer is over the source window, the element under the pointer and its ancestors. Chromium exposes the selection on the page document rather than the focused element, so this search is what makes Edge, Chrome, and Electron apps work. Apps that expose no `TextPattern` selection at all (such as custom-drawn canvases and some games) fail closed and don't show the toolbar.
 - **Chromium accessibility warm-up:** Chromium builds its accessibility tree the first time a UI Automation client asks and publishes selection changes asynchronously. HoverPop retries a read that found no selection up to three times over about 800 ms, so the first toolbar in a browser tab can take a moment to appear. If an Electron app never shows the toolbar, start it with `--force-renderer-accessibility`.
 - **Fail-closed on password and unknown-password controls:** HoverPop never reads a selection when the focused element, or any text element it checks along the way, reports `IsPassword = true`. A drag that ends over a password box therefore shows nothing. Edit and custom controls whose `IsPassword` state is unsupported or unknown also fail closed. Other control types, such as documents, text, groups, and panes, can't be password boxes themselves, so HoverPop treats an unreported state on them as not a password. Chromium omits the property on page documents.
-- **Mouse gestures only:** Drag-to-select and double-click are bound to the top-level window under the pointer (`GetAncestor(WindowFromPoint, GA_ROOT)`), preserving a pending drag or first click when clicking an inactive window activates that same window. Unrelated foreground switches, cross-window releases, non-activating shadow drags, and keyboard-only selections do not trigger reads.
+- **Mouse gestures only:** Drag-to-select, double-click, and Shift-click are bound to the top-level window under the pointer (`GetAncestor(WindowFromPoint, GA_ROOT)`), preserving a pending drag or first click when clicking an inactive window activates that same window. Unrelated foreground switches, cross-window releases, non-activating shadow drags, and keyboard-only selections do not trigger reads.
 - **App popups over the selection:** When one of the app's own popups (a tooltip, hover card, or Edge's selection menu) sits where the drag ended, HoverPop skips the pointer search. If the selection isn't on the focused element's chain, the toolbar doesn't appear.
 - **Keyboard layouts:** **Cut** and **Paste** send the `X` and `V` virtual keys with `Ctrl`, which most Windows apps map to Cut and Paste on every layout.
 - **Hook installation and elevation boundary:** If installing the global mouse or foreground event hook fails at startup, HoverPop shows an error dialog and exits cleanly. When running unelevated, Windows UIPI prevents the low-level mouse hook and UI Automation from interacting with elevated (Administrator) windows.

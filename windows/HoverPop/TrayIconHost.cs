@@ -11,11 +11,38 @@ internal sealed class TrayIconHost : IDisposable
     private readonly Icon _icon;
     private bool _disposed;
 
-    public TrayIconHost(Action onQuitRequested)
+    public TrayIconHost(Action showSettings, Action onQuitRequested)
     {
         _icon = CreateTrayIcon();
 
         _contextMenu = new WinForms.ContextMenuStrip();
+        _contextMenu.Items.Add("Settings…", null, (_, _) => showSettings());
+        var startup = new WinForms.ToolStripMenuItem("Launch at Login");
+        _contextMenu.Opening += (_, _) =>
+        {
+            try
+            {
+                startup.Checked = WindowsPreferences.LaunchAtLogin;
+                startup.Enabled = true;
+            }
+            catch (Exception ex) when (WindowsPreferences.IsRegistryError(ex))
+            {
+                startup.Enabled = false;
+            }
+        };
+        startup.Click += (_, _) =>
+        {
+            try
+            {
+                WindowsPreferences.LaunchAtLogin = !startup.Checked;
+            }
+            catch (Exception ex) when (WindowsPreferences.IsRegistryError(ex))
+            {
+                WinForms.MessageBox.Show("Could not change Launch at Login.", "HoverPop");
+            }
+        };
+        _contextMenu.Items.Add(startup);
+        _contextMenu.Items.Add(new WinForms.ToolStripSeparator());
         var quitItem = new WinForms.ToolStripMenuItem("Quit HoverPop");
         quitItem.Click += (_, _) => onQuitRequested();
         _contextMenu.Items.Add(quitItem);

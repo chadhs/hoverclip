@@ -1,0 +1,49 @@
+<Window x:ClassModifier="internal" x:Class="HoverPop.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="HoverPop Settings" Width="460" Height="610" MinWidth="390" MinHeight="360"
+        WindowStartupLocation="CenterScreen" FontSize="14"
+        Background="{DynamicResource {x:Static SystemColors.WindowBrushKey}}">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="9,3"/>
+            <Setter Property="Margin" Value="4,0,0,0"/>
+        </Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="Width" Value="180"/>
+            <Setter Property="Padding" Value="6,4"/>
+        </Style>
+        <Style x:Key="Heading" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="17"/>
+            <Setter Property="Margin" Value="0,18,0,6"/>
+        </Style>
+    </Window.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="22,20">
+            <DockPanel>
+                <ComboBox x:Name="Appearance" DockPanel.Dock="Right" AutomationProperties.Name="Toolbar appearance"/>
+                <TextBlock VerticalAlignment="Center">Toolbar appearance</TextBlock>
+            </DockPanel>
+            <DockPanel Margin="0,12,0,0">
+                <ComboBox x:Name="Engine" DockPanel.Dock="Right" AutomationProperties.Name="Search engine"/>
+                <TextBlock VerticalAlignment="Center">Search engine</TextBlock>
+            </DockPanel>
+            <StackPanel x:Name="CustomPanel">
+                <TextBox x:Name="TemplateUrl" AutomationProperties.Name="Custom search URL" Padding="5" Margin="0,10,0,4"/>
+                <TextBlock x:Name="Hint" TextWrapping="Wrap" FontSize="13"/>
+            </StackPanel>
+            <TextBlock Style="{StaticResource Heading}">Actions</TextBlock>
+            <TextBlock Margin="0,0,0,6">The top action appears on the left.</TextBlock>
+            <StackPanel x:Name="Rows"/>
+            <TextBlock Style="{StaticResource Heading}">Excluded apps</TextBlock>
+            <TextBlock TextWrapping="Wrap" Margin="0,0,0,8">Skip all apps with these executable names.</TextBlock>
+            <ListBox x:Name="Apps" Height="88" AutomationProperties.Name="Excluded apps"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+                <Button Click="AddApps">Add applications…</Button>
+                <Button x:Name="Remove" Click="RemoveApp" IsEnabled="False">Remove</Button>
+            </StackPanel>
+            <TextBlock x:Name="Status" Margin="0,10,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+        </StackPanel>
+    </ScrollViewer>
+</Window>

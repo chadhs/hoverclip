@@ -17,7 +17,8 @@ internal readonly record struct MouseHookEvent(
     ScreenPoint Point,
     long TimestampMs,
     ScreenRect? ActivePopupBounds,
-    nint SourceWindow);
+    nint SourceWindow,
+    bool ShiftDown = false);
 
 internal sealed class LowLevelMouseHook : IDisposable
 {
@@ -25,7 +26,7 @@ internal sealed class LowLevelMouseHook : IDisposable
     private readonly Action<MouseHookEvent> _onEvent;
     private readonly Func<ScreenRect?> _getPopupBounds;
     private readonly Func<ScreenPoint, nint> _getSourceWindowAtPoint;
-    private readonly NativeMethods.LowLevelMouseProc _proc;
+    private readonly NativeMethods.LowLevelInputProc _proc;
     private nint _hookHandle;
     private bool _disposed;
 
@@ -92,7 +93,8 @@ internal sealed class LowLevelMouseHook : IDisposable
 
         mouseEvent = message switch
         {
-            NativeMethods.WM_LBUTTONDOWN => new MouseHookEvent(MouseHookEventKind.Down, MouseButton.Left, point, timestamp, activePopupBounds, sourceWindow),
+            NativeMethods.WM_LBUTTONDOWN => new MouseHookEvent(MouseHookEventKind.Down, MouseButton.Left, point, timestamp, activePopupBounds, sourceWindow,
+                NativeMethods.GetAsyncKeyState(NativeMethods.VK_SHIFT) < 0),
             NativeMethods.WM_LBUTTONUP => new MouseHookEvent(MouseHookEventKind.Up, MouseButton.Left, point, timestamp, activePopupBounds, sourceWindow),
             NativeMethods.WM_RBUTTONDOWN => new MouseHookEvent(MouseHookEventKind.Down, MouseButton.Right, point, timestamp, activePopupBounds, sourceWindow),
             NativeMethods.WM_MBUTTONDOWN => new MouseHookEvent(MouseHookEventKind.Down, MouseButton.Middle, point, timestamp, activePopupBounds, sourceWindow),

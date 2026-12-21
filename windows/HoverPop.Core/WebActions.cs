@@ -12,10 +12,25 @@ public static partial class WebActions
     // Opening more links than this asks for confirmation first.
     public const int LinkConfirmationThreshold = 5;
 
+    public static bool ValidTemplate(string template)
+    {
+        int marker = template.IndexOf("***", StringComparison.Ordinal);
+        if (marker < 0 || marker != template.LastIndexOf("***", StringComparison.Ordinal) ||
+            !template.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+            !Uri.TryCreate(template, UriKind.Absolute, out Uri? uri) || !uri.IsWellFormedOriginalString())
+        {
+            return false;
+        }
+
+        int end = template.IndexOfAny(['/', '?', '#'], "https://".Length);
+        return end >= 0 && !template[..end].Contains('@') && uri.Host.Length > 0 &&
+            uri.PathAndQuery.Contains("***", StringComparison.Ordinal);
+    }
+
     public static string? Search(string selection, string template = GoogleSearchTemplate)
     {
         string text = selection.Trim();
-        if (text.Length == 0)
+        if (text.Length == 0 || !ValidTemplate(template))
         {
             return null;
         }

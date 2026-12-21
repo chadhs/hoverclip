@@ -33,6 +33,7 @@ public partial class ToolbarPopupWindow : Window, IPopupView
     }
 
     public event Action<HoverPopAction>? ActionRequested;
+    internal event Action? Dismissed;
 
     bool IPopupView.IsVisible => CheckVisible();
 
@@ -170,6 +171,7 @@ public partial class ToolbarPopupWindow : Window, IPopupView
             return;
         }
 
+        Dismissed?.Invoke();
         if (Visibility == Visibility.Visible)
         {
             Visibility = Visibility.Hidden;
@@ -178,15 +180,32 @@ public partial class ToolbarPopupWindow : Window, IPopupView
 
     private void ApplyToolbar(ToolbarModel toolbar)
     {
-        foreach ((HoverPopAction action, System.Windows.Controls.Button button) in Buttons())
+        bool light = toolbar.Settings.Appearance switch
         {
-            button.Visibility = toolbar.Actions.Contains(action) ? Visibility.Visible : Visibility.Collapsed;
-        }
+            ToolbarAppearance.Light => true,
+            ToolbarAppearance.Automatic => WindowsPreferences.UsesLightTheme(),
+            _ => false
+        };
+        Resources["InkBrush"] = Brush(light ? "#1E2026" : "#F5F7FA");
+        Resources["HoverBrush"] = Brush(light ? "#16000000" : "#1FFFFFFF");
+        Resources["PressBrush"] = Brush(light ? "#30000000" : "#3AFFFFFF");
+        Toolbar.Background = Brush(light ? "#F5FFFFFF" : "#E81E2026");
+        Toolbar.BorderBrush = Brush(light ? "#40000000" : "#40FFFFFF");
 
-        string linkLabel = ToolbarActions.Label(HoverPopAction.OpenLink, toolbar.LinkCount);
-        OpenLinkButton.ToolTip = linkLabel;
-        System.Windows.Automation.AutomationProperties.SetName(OpenLinkButton, linkLabel);
+        var buttons = Buttons().ToDictionary(pair => pair.Item1, pair => pair.Item2);
+        ButtonsPanel.Children.Clear();
+        foreach (HoverPopAction action in toolbar.Actions)
+        {
+            var button = buttons[action];
+            string label = ToolbarActions.Label(action, toolbar.LinkCount, toolbar.Settings.Engine);
+            button.ToolTip = label;
+            System.Windows.Automation.AutomationProperties.SetName(button, label);
+            ButtonsPanel.Children.Add(button);
+        }
     }
+
+    private static System.Windows.Media.SolidColorBrush Brush(string color) =>
+        new((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(color));
 
     private IEnumerable<(HoverPopAction, System.Windows.Controls.Button)> Buttons()
     {

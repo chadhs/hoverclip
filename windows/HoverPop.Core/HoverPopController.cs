@@ -78,6 +78,8 @@ public sealed class HoverPopController : IDisposable
     private nint _trackedSourceWindowHandle;
     private bool _disposed;
 
+    public Preferences Settings { get; set; } = new();
+
     public HoverPopController(
         ISelectionReader selectionReader,
         IClipboardWriter clipboardWriter,
@@ -238,7 +240,7 @@ public sealed class HoverPopController : IDisposable
             }
 
             IReadOnlyList<string> links = WebActions.Links(result.Snapshot.Text);
-            ToolbarModel toolbar = ToolbarActions.ForSelection(result.Snapshot, links);
+            ToolbarModel toolbar = ToolbarActions.ForSelection(result.Snapshot, links, Settings);
             if (toolbar.Actions.Count == 0)
             {
                 DismissIfGenerationMatches(generation);
@@ -316,6 +318,7 @@ public sealed class HoverPopController : IDisposable
         CancellationToken cancellationToken = default)
     {
         SelectionSnapshot? snapshot;
+        string searchTemplate;
         IReadOnlyList<string> links;
         CancellationTokenSource copyCts;
         long generation;
@@ -339,6 +342,7 @@ public sealed class HoverPopController : IDisposable
             }
 
             links = _activeLinks;
+            searchTemplate = _activeToolbar.Settings.SearchTemplate;
 
             // Invalidate active popup and cancel pending timers/reads/copies immediately.
             CancelPendingReadLocked();
@@ -390,7 +394,7 @@ public sealed class HoverPopController : IDisposable
 
             try
             {
-                return await PerformAsync(action, snapshot, links, copyToken);
+                return await PerformAsync(action, snapshot, links, searchTemplate, copyToken);
             }
             catch (OperationCanceledException)
             {
@@ -411,6 +415,7 @@ public sealed class HoverPopController : IDisposable
         HoverPopAction action,
         SelectionSnapshot snapshot,
         IReadOnlyList<string> links,
+        string searchTemplate,
         CancellationToken token)
     {
         switch (action)
@@ -425,7 +430,7 @@ public sealed class HoverPopController : IDisposable
                     : _shortcutSender.SendAsync(action, snapshot.SourceWindowHandle, token);
 
             case HoverPopAction.Search:
-                string? searchUrl = WebActions.Search(snapshot.Text);
+                string? searchUrl = WebActions.Search(snapshot.Text, searchTemplate);
                 return searchUrl is null || _urlLauncher is null
                     ? Task.FromResult(ActionResult.Failure("Search is unavailable."))
                     : _urlLauncher.OpenAsync([searchUrl], token);
