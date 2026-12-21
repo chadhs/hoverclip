@@ -146,6 +146,7 @@ local function in_window(win, p)
   local ok, layers = pcall(hl.get_layers)
   if not ok or type(layers) ~= "table" or #layers > 256 then return false end
   for _, layer in ipairs(layers) do
+    if type(layer) ~= "table" and type(layer) ~= "userdata" then return false end
     local level = tonumber(layer.layer)
     local interactive = tonumber(layer.keyboard_interactivity)
     if type(layer.mapped) ~= "boolean" or not level or not interactive then return false end

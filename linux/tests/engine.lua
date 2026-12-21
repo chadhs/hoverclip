@@ -72,8 +72,10 @@ no_inspect(function()
   local old = x; x = 2000; click(10); x = old
 end)
 
--- Malformed layer metadata must fail closed.
+-- Malformed layer metadata and non-table entries must fail closed.
 layers = {{ namespace = "broken", layer = 3, mapped = true, x = 0, y = 0, w = 700, h = 300 }}
+silent_all(function() click(8) end)
+layers = { "invalid-entry" }
 silent_all(function() click(8) end)
 layers = {}
 

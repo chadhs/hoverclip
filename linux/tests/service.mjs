@@ -40,6 +40,7 @@ function harness() {
         disableInFullscreen: true,
         excludedApps: "steam_app_*,gamescope,lutris,heroic",
         activeAppClass: "",
+        activeWindowAddress: "",
         restart: {...timer}, heartbeat: {...timer}, ack: {...timer}, watcherRestart: {...timer},
         retries: 0, audit: {running: false}, activeProbe: {running: false},
         settle: {...timer}, deadline: {...timer},
@@ -80,8 +81,10 @@ function harness() {
 }
 
 // 1. Fresh PRIMARY selection during drag -> settle -> read -> arm -> Copy -> wl-copy.
+//    Closing the overlay emits activewindowv2 for the same window on Hyprland; Copy must still succeed.
 const c = harness()
 assert.match(service, /id: settle; interval: 80; onTriggered: root.onSettle\(\)/)
+c.route("activewindowv2", "559ebe123456")
 c.send("press", 1, 0)
 c.advance(25)
 c.onPrimaryEvent("data")
@@ -97,11 +100,12 @@ assert.deepEqual(c.calls.at(-1), ["confirm", 1, -2081, 232, 42, 30])
 c.send("armed", 1)
 assert.equal(c.popup.visible, true)
 assert.equal(c.deadline.interval, 5000)
+// Redundant activewindowv2 for the same window does not dismiss the armed popup.
+c.route("activewindowv2", "559ebe123456")
+assert.equal(c.popup.visible, true)
 c.copy()
 c.copy() // second click ignored
 assert.equal(c.popup.visible, false)
-assert.equal(c.phase, "confirming")
-c.send("commit", 1)
 assert.equal(c.copiers.length, 1)
 assert.equal(c.copiers[0].payload, "hello world")
 assert.equal(c.copiers[0].running, true)
@@ -197,17 +201,28 @@ assert.equal(changed.snapshot, "")
 changed.copy()
 assert.equal(changed.copiers.length, 0)
 
-// 8. Cancel during confirming prevents wl-copy.
+// 8. New PRIMARY data event mid-read immediately aborts the in-flight reader,
+//    and switching to a different window cancels before Copy can run.
+const midread = harness()
+midread.send("press", 1, 0)
+midread.onPrimaryEvent("data")
+midread.inspectEvent(1)
+midread.onSettle()
+assert.equal(midread.phase, "reading")
+midread.onPrimaryEvent("data")
+assert.equal(midread.readers[0].killed, 9)
+assert.equal(midread.phase, "idle")
+
 const aborted = harness()
+aborted.route("activewindowv2", "winA")
 aborted.send("press", 1, 0)
 aborted.onPrimaryEvent("data")
 aborted.inspectEvent(1)
 aborted.onSettle()
 aborted.onReadFinished(aborted.readers[0], 0, false, "abc")
 aborted.send("armed", 1)
+aborted.route("activewindowv2", "winB")
 aborted.copy()
-aborted.send("cancel", 1)
-aborted.send("commit", 1)
 assert.equal(aborted.copiers.length, 0)
 
 // 9. Startup burst right after watcher starts does not count as fresh gesture selection,
@@ -247,8 +262,10 @@ assert.match(huge.evals[0], /e\.configure\(0,"[0-9a-f]+"/)
 const hexArg = huge.evals[0].match(/e\.configure\(0,"([0-9a-f]+)"/)[1]
 assert.ok(hexArg.length > 0 && hexArg.length <= 8192)
 
-// parseExclusions strips interior control characters.
+// parseExclusions strips interior control characters and toggleAppExclusion respects 128 cap.
 assert.deepEqual(Array.from(huge.parseExclusions("foo\x07bar, baz\x1b")), ["foobar", "baz"])
+const full128 = Array.from({length: 128}, (_, i) => "app" + i).join(",")
+assert.equal(huge.toggleAppExclusion("extraApp", full128), full128)
 
 // 10. Exclusion helpers, activewindow parsing, UTF-8 hex encoding, and tooltip sanitization.
 const ex = harness()
@@ -287,7 +304,7 @@ for (const hostBar of [null, {}, {sessionLocked:true}, {sessionLocked:false}]) {
         hostBar?.sessionLocked === false
     )
 }
-for (const phase of ["settling", "waiting", "reading", "visible", "confirming"]) {
+for (const phase of ["settling", "waiting", "reading", "visible"]) {
     const h = harness()
     h.send("press", 6, 0)
     h.onPrimaryEvent("data")

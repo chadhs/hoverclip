@@ -23,6 +23,7 @@ Item {
     readonly property string excludedApps: typeof settings.excludedApps === "string"
         ? settings.excludedApps : defaultExcludedApps
     property string activeAppClass: ""
+    property string activeWindowAddress: ""
     readonly property string activeExclusionMatch: matchingExclusion(activeAppClass, excludedApps)
     readonly property bool activeAppExcluded: activeExclusionMatch.length > 0
     property string instance: ""
@@ -108,6 +109,7 @@ Item {
             const target = matched.toLowerCase()
             return list.filter(pat => pat.toLowerCase() !== target).join(",")
         }
+        if (list.length >= 128) return list.join(",")
         list.push(cls)
         return list.join(",")
     }
@@ -251,7 +253,7 @@ Item {
         onExited: (code, status) => {
             if (code !== 0) return
             const cls = root.sanitizeClass(activeClassOut.text)
-            if (cls) root.activeAppClass = cls
+            if (!root.activeAppClass && cls) root.activeAppClass = cls
         }
     }
 
@@ -395,7 +397,10 @@ Item {
                 proc.payload = ""
                 proc.stdinEnabled = false
             }
-            onExited: proc.destroy()
+            onExited: (code, status) => {
+                if (code !== 0) console.warn("hoverpop: wl-copy failed code=" + code)
+                proc.destroy()
+            }
         }
     }
 
@@ -434,7 +439,7 @@ Item {
         if (state === "nil" || state === "clear" || state === "sensitive") {
             primaryEmpty = true
             primarySensitive = (state === "sensitive")
-            if (phase === "visible" || phase === "reading" || phase === "arming" || phase === "confirming") {
+            if (phase === "visible" || phase === "reading" || phase === "arming") {
                 dismiss()
             }
             return
@@ -448,7 +453,7 @@ Item {
         lastSelectionAt = now
         if (phase === "waiting") {
             readPrimary()
-        } else if (phase === "visible" || phase === "arming" || phase === "confirming") {
+        } else if (phase === "reading" || phase === "visible" || phase === "arming") {
             dismiss()
         }
     }
@@ -494,8 +499,6 @@ Item {
             else if (f[2] === "armed" && phase === "arming") {
                 popup.visible = true
                 waitFor("visible", 5000)
-            } else if (f[2] === "commit" && phase === "confirming") {
-                publishCopy()
             }
         }
     }
@@ -549,17 +552,6 @@ Item {
             dismiss()
             return
         }
-        popup.visible = false
-        waitFor("confirming", 250)
-        callEngine("confirm", [gesture.serial])
-    }
-
-    function publishCopy() {
-        if (phase !== "confirming" || !active || !gesture || !snapshot
-            || selectionSerial !== gesture.selectionSerial || primarySensitive || primaryEmpty) {
-            dismiss()
-            return
-        }
         const text = snapshot
         dismiss()
         const proc = copierComponent.createObject(root, {payload: text})
@@ -574,13 +566,19 @@ Item {
             const comma = data.indexOf(",")
             const cls = sanitizeClass(comma >= 0 ? data.slice(0, comma) : data)
             if (cls) activeAppClass = cls
+        } else if (name === "activewindowv2") {
+            const addr = String(data || "").trim()
+            if (addr && addr === activeWindowAddress) return
+            activeWindowAddress = addr
+            pressIsChain = false
+            dismiss()
         } else if (name === "configreloaded") {
             deactivate()
             retries = 0
             if (active) restart.restart()
         } else if (name === "openlayer" && data !== "hoverpop" && data !== "omapop") {
             dismiss()
-        } else if (["activewindowv2", "workspace", "workspacev2", "focusedmon", "focusedmonv2",
+        } else if (["workspace", "workspacev2", "focusedmon", "focusedmonv2",
                     "monitorremoved", "movewindowv2", "activespecial", "activespecialv2",
                     "fullscreen", "closewindow"].includes(name)) {
             pressIsChain = false
