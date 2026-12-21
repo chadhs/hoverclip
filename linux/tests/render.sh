@@ -1,6 +1,6 @@
 #!/bin/bash
 # Omarchy only loads the bar entry in its preview. Load the service as an
-# unhosted component as well, so it never installs hooks or launches a helper.
+# unhosted component as well, so it never installs hooks or accesses PRIMARY.
 set -euo pipefail
 output=$(realpath -m "${1:-$(mktemp -d)}")
 mkdir -p "$output"
@@ -14,11 +14,11 @@ import qs.Ui
 
 BarWidget {
     id: preview
-    implicitWidth: 98
+    implicitWidth: toolbar.implicitWidth + 48
     implicitHeight: 30
     Service { id: service }
     Indicator { height: parent.height; anchors.left: parent.left }
-    CopyButton { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter }
+    Toolbar { id: toolbar; actions: ["link","search","cut","copy","paste"]; linkCount: 1; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter }
 }
 QML
 omarchy agent look plugin plugin --out "$output/widget.png"

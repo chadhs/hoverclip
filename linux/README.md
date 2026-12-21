@@ -1,15 +1,15 @@
 # HoverPop for Omarchy
 
-This Copy-only plugin adds a small, non-focusing toolbar to the Omarchy shell.
-Select text with the mouse, hover over the icon for its Copy tooltip, and click
-to copy plain text. The toolbar expires after five seconds. Click the bar icon
+Select text with the mouse to show **Open link**, **Search**, **Cut**, **Copy**,
+and **Paste** in a non-focusing toolbar.  Hover over a button for its label.
+HoverPop follows the active Omarchy theme. The toolbar expires after five seconds. Click the bar icon
 to pause, exclude the current app, toggle fullscreen disabling, or quit.
 
 ## Build and verify
 
 HoverPop for Omarchy is a pure QML and Hyprland Lua plugin with no native build
 step. It targets Omarchy 4.6.1, Hyprland 0.57 with Lua, Quickshell,
-`wl-clipboard`, and `jq`. Running tests also uses Lua and Node.js.
+`wl-clipboard`, `xdg-utils`, `util-linux`, and `jq`. Running tests also uses Lua and Node.js.
 
 ```sh
 cd ~/src/chadhs/hoverpop/linux
@@ -58,6 +58,36 @@ update the checksum with `updpkgsums` before rebuilding. After installing the
 package, run `hoverpop-plugin install` or `hoverpop-plugin uninstall` as your
 regular user.
 
+## Toolbar preferences
+
+HoverPop stores these settings with the widget in Omarchy's shell configuration.
+For example, to put Copy first, use DuckDuckGo, and hide Paste:
+
+```sh
+omarchy bar set io.github.chadhs.hoverpop actionOrder 'copy,link,search,cut,paste'
+omarchy bar set io.github.chadhs.hoverpop searchEngine DuckDuckGo
+omarchy bar set io.github.chadhs.hoverpop disabledActions paste
+```
+
+- `actionOrder` defaults to `link,search,cut,copy,paste`.  Missing actions are
+  appended.  Use `disabledActions` to hide actions.  No eligible buttons means
+  no toolbar.
+- `searchEngine` supports Google (default), DuckDuckGo, Bing, Brave, Kagi, and
+  Custom.  Set `customSearchURL` to an HTTPS URL with exactly one `***` in the
+  path or query and no credentials.  Invalid custom templates hide Search.
+  Only clicking Search sends the trimmed selection to the chosen provider.
+- Open link recognizes whole HTTP(S) addresses and bare domains, removes
+  duplicates, and asks before opening more than five links.  Search and Open
+  link pass URLs to `xdg-open`.  URLs can appear in process arguments and
+  browser history.  Pause or quit to cancel queued links.
+- Copy immediately sends the selected plain text to `wl-copy`.  Cut does the
+  same and then requests Ctrl+X from the original window.  Paste requests
+  Ctrl+V there.  The app decides whether editing is possible.  On read-only
+  text Cut may only copy.  No action reads the regular clipboard.
+- The Omarchy terminal tag and `terminalClasses` identify terminals.  Cut is
+  hidden there and Paste uses Ctrl+Shift+V.  Both editing actions recheck
+  the original window, class, process, and exclusions before sending a key.
+
 ## Per-app and game exclusions
 
 Click the HoverPop bar icon to:
@@ -78,9 +108,9 @@ omarchy bar set io.github.chadhs.hoverpop excludedApps 'steam_app_*,gamescope,lu
 omarchy bar set io.github.chadhs.hoverpop disableInFullscreen true --json
 ```
 
-Exclusions are enforced inside Hyprland's Lua engine before any IPC event is
-sent or any child process is spawned, so excluded apps and fullscreen games see
-zero background activity.
+Hyprland ignores gestures in excluded apps before sending a press event.
+The plugin's shared bindings, heartbeat, and PRIMARY watcher remain active.
+Pause or disable the plugin if a game's policies require it.
 
 ## How it works
 
@@ -100,13 +130,12 @@ zero background activity.
   gesture, then runs a single size-bounded (256 KiB) plain-text `wl-paste`
   read. Stale selections, non-text drags, whitespace-only selections, and
   keyboard-only selections stay silent.
-- **Popup and Copy (`plugin/Popup.qml`, `plugin/Placement.js`):** Renders a
+- **Toolbar (`plugin/Popup.qml`, `plugin/Placement.js`):** Renders a
   compact non-focusing overlay styled from the active Omarchy theme. Positions
   above the release point by default (below when near the top edge or dragging
   downward), clamped within the active monitor and never under the pointer.
-  Clicking **Copy** reconfirms the window and selection state with Hyprland and
-  writes plain UTF-8 text to the regular clipboard via `wl-copy`. The regular
-  clipboard is never read or modified unless you explicitly click **Copy**.
+  A change to the source window or PRIMARY selection dismisses the toolbar.
+  The Copy and Cut buttons use the in-memory snapshot for that gesture.
 
 ## Limits and dogfooding
 
@@ -115,9 +144,9 @@ zero background activity.
 - Applications must publish mouse selections to Wayland's `PRIMARY` selection.
   Custom canvas editors that do not update `PRIMARY` will not trigger the
   toolbar.
-- Standard browsers, GTK, and Qt do not publish password fields to `PRIMARY`,
-  and `x-kde-passwordManagerHint` selections are skipped, but HoverPop does not
-  query AT-SPI roles.
+- HoverPop relies on applications to protect password fields.  It skips
+  sensitive offers and `x-kde-passwordManagerHint` and does not query AT-SPI
+  roles.  The watcher discards input and reports selection state only.
 
 ### Manual check
 
@@ -129,8 +158,12 @@ zero background activity.
 3. Confirm dismissing a toolbar (outside click, typing, scrolling, or waiting
    5 seconds) leaves `before-hoverpop` intact, and clicking **Copy** replaces
    it with the exact selected text without stealing keyboard focus.
-4. Confirm keyboard-only selections (`Shift+Arrow`, `Ctrl+A`) and password
+4. Select `example.org` twice and check it opens once.  Select six distinct
+   example domains and cancel the confirmation.  Test Search with `C++ & 猫`.
+   In a disposable editor, Cut and Paste should replace only the source
+   selection.  In a terminal verify Cut is absent.
+5. Confirm keyboard-only selections (`Shift+Arrow`, `Ctrl+A`) and password
    inputs do not show the toolbar.
-5. Open the bar icon menu, click **Disable in `<app>`**, confirm selections
+6. Open the bar icon menu, click **Disable in `<app>`**, confirm selections
    stay silent in that app, then toggle it back on and verify fullscreen games
    remain silent with **Disable in fullscreen** enabled.

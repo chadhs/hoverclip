@@ -1,6 +1,6 @@
 local events, timers, bindings, hooks = {}, {}, {}, {}
 local x, y, keys = 100, 100, {}
-local win = { address = "A", pid = 123, class = "chromium", fullscreen = 0, monitor = { scale = 1.6 }, at = { x = 0, y = 0 }, size = { x = 800, y = 600 } }
+local win = { address = "0xA", pid = 123, class = "chromium", fullscreen = 0, monitor = { scale = 1.6 }, at = { x = 0, y = 0 }, size = { x = 800, y = 600 } }
 local mon = { name = "DP-1", x = -2400, y = 0, scale = 2 }
 local layers = {}
 local bindings_ext = { omapop = true }
@@ -14,7 +14,7 @@ hl = {
   end,
   unbind = function() error("must not unbind shared mouse keys") end,
   dispatch = function(e) events[#events + 1] = e end,
-  dsp = { event = function(s) return s end },
+  dsp = {send_shortcut = function(opts) return opts end, event = function(s) return s end },
   timer = function(fn, o) timers[o.timeout] = fn end,
   get_cursor_pos = function() return { x = x, y = y } end,
   get_active_window = function() return win end,
@@ -23,7 +23,7 @@ hl = {
   is_key_down = function(k) return keys[k] or false end
 }
 instance = 1
-dofile("plugin/engine.lua")
+dofile("plugin/engine.lua"); __chadhs_hoverpop.current.configure(1,"","")
 local function last(kind)
   assert(#events > 0 and events[#events]:match("^hoverpop|%d+|" .. kind .. "|"),
          "expected " .. kind .. ", got " .. tostring(events[#events]))
@@ -114,7 +114,11 @@ x = proposed + 4
 e.confirm(e.serial, proposed, y, 42, 30); last("cancel")
 click(8); arm(e)
 no_inspect(function() click(1); e.confirm(e.serial - 1) end)
-e.confirm(e.serial); last("commit")
+e.edit(e.serial, 1)
+last("edited"); table.remove(events)
+local cut = table.remove(events)
+assert(cut.key=="x" and cut.mods=="CTRL" and cut.window=="address:0xA")
+click(6)
 bindings["mouse:273"](); last("cancel")
 
 -- Modifiers and window switches cancel gestures.
@@ -122,8 +126,8 @@ silent_all(function()
   keys.Super_L = true; click(8); keys.Super_L = false
 end)
 no_inspect(function()
-  press(); win.address = "B"; x = x + 20; release()
-  click(); win.address = "C"; click()
+  press(); win.address = "0xB"; x = x + 20; release()
+  click(); win.address = "0xC"; click()
   press(); key(123, 0, 1); x = x + 8; release()
 end)
 click(8); arm(e)
@@ -131,13 +135,13 @@ local n_dbl = #events
 click(); click()
 assert(has_kind_since(n_dbl, "cancel"), "second click where button was must cancel")
 local n_cfm = #events
-e.confirm(e.serial)
+e.edit(e.serial, 0)
 assert(#events == n_cfm, "confirm after cancel must not commit")
 click(8); arm(e)
 local n_outside = #events
 x = x + 42; click()
 assert(has_kind_since(n_outside, "cancel"), "outside click must cancel armed popup")
-click(10); win.pid = 456; e.confirm(e.serial); last("cancel")
+click(10); win.pid = 456; e.edit(e.serial,1); last("cancel")
 
 -- Fullscreen and per-app exclusions must produce zero IPC events.
 local function to_hex(s)
@@ -171,13 +175,13 @@ last("cancel")
 e.configure(1, to_hex("steam_app_*,gamescope"))
 
 -- Instance replacement, lease expiry, binding repair, double-click-and-drag.
-instance = 2; dofile("plugin/engine.lua"); e.stop()
+instance = 2; dofile("plugin/engine.lua"); __chadhs_hoverpop.current.configure(1,"",""); e.stop()
 click(10); last("inspect")
 assert(events[#events]:match("^hoverpop|2|inspect|1|DP%-1|%-2400|0|1%.6|456|"))
 local current = __chadhs_hoverpop.current
 current.expires = 0; timers[10000]()
 assert(not __chadhs_hoverpop.current)
-instance = 3; dofile("plugin/engine.lua")
+instance = 3; dofile("plugin/engine.lua"); __chadhs_hoverpop.current.configure(1,"","")
 current = __chadhs_hoverpop.current
 current.renew(); last("ready")
 bindings["mouse:272"] = nil
@@ -201,6 +205,24 @@ layers = {}
 
 click(); click(25); last("inspect")
 assert(events[#events]:match("|click$"), "double-click drag should retain word selection")
+x = 100
+current.configure(1, "", to_hex("foot,kitty"))
+win.class = "foot"
+click(8); assert(events[#events]:match("|0xC|1|drag$"))
+current.confirm(current.serial,x+8,y,238,30)
+last("armed")
+x=x+244
+no_inspect(function() click() end)
+current.edit(current.serial,0)
+last("edited"); table.remove(events)
+local paste = table.remove(events)
+assert(paste.mods == "CTRL SHIFT" and paste.key=="v" and paste.window=="address:0xC")
+click(8); arm(current); click(); silent_all(function() current.edit(current.serial,1) end)
+win.class = "chromium"
+click(8); win.address = "0xD"; current.edit(current.serial,0); last("cancel")
+click(8); arm(current); click(); current.edit(current.serial,0)
+last("edited"); table.remove(events)
+assert(table.remove(events).mods=="CTRL")
 current.stop()
 silent_all(function() click(20); key(88, 0, 1) end)
 assert(bindings_ext.omapop)

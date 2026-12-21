@@ -6,7 +6,11 @@ import qs.Commons as Theme
 
 PanelWindow {
     id: popup
-    signal chosen()
+    signal chosen(string action)
+    property alias actions: button.actions
+    property alias engine: button.engine
+    property alias linkCount: button.linkCount
+    property alias confirming: button.confirming
     visible: false
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
@@ -26,18 +30,20 @@ PanelWindow {
     margins.top: localY - (tipAbove ? tipSpace : 0)
     mask: Region { item: button }
 
-    Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
-    CopyButton {
+    Toolbar {
         id: button
         x: popup.localX - popup.margins.left
         y: popup.localY - popup.margins.top
-        label: strings.t("copy")
-        onChosen: popup.chosen()
+        onChosen: action => popup.chosen(action)
+        onTipChanged: {
+            tooltipDelay.stop()
+            tip.visible = false
+            if (button.tip && popup.visible) tooltipDelay.restart()
+        }
     }
     Timer {
         id: tooltipDelay
         interval: 350
-        running: popup.visible && button.hovered
         onTriggered: tip.visible = true
     }
     Rectangle {
@@ -53,16 +59,16 @@ PanelWindow {
         Text {
             id: label
             anchors.centerIn: parent
-            text: button.label
+            text: button.tip
             textFormat: Text.PlainText
             font.family: Style.font.family
             font.pixelSize: Style.font.body
             color: Theme.Color.popups.text
         }
     }
-    Connections {
-        target: button
-        function onHoveredChanged() { tip.visible = false }
+    onVisibleChanged: {
+        tooltipDelay.stop()
+        tip.visible = false
+        if (!visible) button.tip = ""
     }
-    onVisibleChanged: tip.visible = false
 }
