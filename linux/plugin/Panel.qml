@@ -25,19 +25,33 @@ Item {
 
     Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
+    // Compare only values edited here. The shell strips the widget id
+    // and may deliver the remaining keys in a different order on reload.
+    function fingerprint(config) {
+        return JSON.stringify([config.actionOrder, config.disabledActions, config.searchEngine,
+                               config.customSearchURL, config.excludedApps, config.disableInFullscreen])
+    }
+
     function open(payload) {
+        if (opened) return
         if (!service || !service.hostBar || service.hostBar.sessionLocked || service.stopped) {
             dismiss()
             return
         }
+        if (!service.settingsAnchor && typeof service.hostBar.moduleWidgets === "function") {
+            const widgets = service.hostBar.moduleWidgets(service.pluginId)
+            if (widgets && widgets.length) service.settingsAnchor = widgets[0]
+        }
+        if (!service.settingsAnchor) { dismiss(); return }
         service.dismiss()
         const saved = service.settings
-        savedState = JSON.stringify(saved)
+        savedState = fingerprint(saved)
         entry.clear()
         view.contentY = 0
         order = Actions.order(saved.actionOrder)
         disabled = Actions.ids(saved.disabledActions)
         engine = Web.engineName(saved.searchEngine)
+        provider.value = engine
         custom.text = String(saved.customSearchURL || "")
         excluded = service.parseExclusions(service.excludedApps)
         fullscreen = service.disableInFullscreen
@@ -58,7 +72,24 @@ Item {
         else if (shell) shell.hide("io.github.chadhs.hoverpop")
     }
 
-    function addClass(value) {
+    function reorder(index, delta) {
+        const target = index + delta
+        order = Actions.move(order, index, delta)
+        Qt.callLater(function() {
+            const row = actionRows.itemAt(target)
+            if (opened && row) row.focusMove(delta)
+        })
+    }
+
+    function reveal(item) {
+        if (!opened || !item.activeFocus) return
+        const y = item.mapToItem(body, 0, 0).y
+        if (y < view.contentY) view.contentY = y
+        else if (y + item.height > view.contentY + view.height)
+            view.contentY = y + item.height - view.height
+    }
+
+    function addClass(value, fromEntry) {
         const cls = value.trim()
         if (!cls || /[,\x00-\x1f\x7f]/.test(cls) || service.utf8Hex(cls).length > 256
                 || excluded.length >= 128 || service.utf8Hex(excluded.concat(cls).join(",")).length > 8192) {
@@ -68,7 +99,7 @@ Item {
         if (!excluded.some(item => item.toLowerCase() === cls.toLowerCase()))
             excluded = excluded.concat(cls)
         errorMessage = ""
-        entry.clear()
+        if (fromEntry) entry.clear()
     }
 
     function save() {
@@ -77,7 +108,7 @@ Item {
             errorMessage = strings.t("unfinished")
             return
         }
-        if (JSON.stringify(service.settings) !== savedState) {
+        if (fingerprint(service.settings) !== savedState) {
             errorMessage = strings.t("conflict")
             return
         }
@@ -96,7 +127,7 @@ Item {
     Connections {
         target: root.service ? root.service.hostBar : null
         function onSessionLockedChanged() {
-            if (root.service.hostBar.sessionLocked) root.close()
+            if (root.service && root.service.hostBar && root.service.hostBar.sessionLocked) root.close()
         }
     }
 
@@ -117,6 +148,8 @@ Item {
         foreground: root.ink
         opacity: enabled ? 1 : 0.38
         Accessible.name: tooltipText || text
+        property bool inBody: true
+        onActiveFocusChanged: if (inBody) root.reveal(this)
     }
 
     KeyboardPanel {
@@ -124,6 +157,7 @@ Item {
         anchorItem: root.service ? root.service.settingsAnchor : null
         bar: root.service ? root.service.hostBar : null
         owner: root
+        onAnchorItemChanged: if (root.opened && !anchorItem) root.close()
         open: root.opened
         focusTarget: form
         contentWidth: fittedContentWidth(Style.space(460))
@@ -147,10 +181,12 @@ Item {
                         Layout.fillWidth: true
                     }
                     Control {
+                        inBody: false
                         text: strings.t("cancel")
                         onClicked: root.dismiss()
                     }
                     Control {
+                        inBody: false
                         text: strings.t("save")
                         enabled: root.validSearch
                         selected: true
@@ -181,14 +217,23 @@ Item {
 
                         Section { text: strings.t("actions") }
                         Repeater {
+                            id: actionRows
                             model: root.order
                             delegate: RowLayout {
                                 id: row
+                                function focusMove(delta) {
+                                    const arrow = delta < 0 ? up : down
+                                    const target = arrow.enabled ? arrow : toggle
+                                    target.forceActiveFocus()
+                                    root.reveal(target)
+                                }
                                 required property string modelData
                                 required property int index
                                 readonly property string label: strings.t(modelData === "link" ? "link" : modelData === "search" ? "search_action" : modelData)
                                 Layout.fillWidth: true
                                 Toggle {
+                                    id: toggle
+                                    onActiveFocusChanged: root.reveal(this)
                                     Layout.fillWidth: true
                                     implicitHeight: Style.space(34)
                                     foreground: root.ink
@@ -200,16 +245,18 @@ Item {
                                         : root.disabled.filter(key => key !== row.modelData)
                                 }
                                 Control {
+                                    id: up
                                     text: "↑"
                                     tooltipText: strings.t("up").arg(row.label)
                                     enabled: row.index > 0
-                                    onClicked: root.order = Actions.move(root.order, row.index, -1)
+                                    onClicked: root.reorder(row.index, -1)
                                 }
                                 Control {
+                                    id: down
                                     text: "↓"
                                     tooltipText: strings.t("down").arg(row.label)
                                     enabled: row.index + 1 < root.order.length
-                                    onClicked: root.order = Actions.move(root.order, row.index, 1)
+                                    onClicked: root.reorder(row.index, 1)
                                 }
                             }
                         }
@@ -221,14 +268,17 @@ Item {
 
                         Section { text: strings.t("search_engine") }
                         Dropdown {
+                            id: provider
+                            onActiveFocusChanged: root.reveal(this)
                             Layout.fillWidth: true
                             showLabel: false
                             options: Web.engineNames()
-                            value: root.engine
                             onChanged: value => root.engine = value
                         }
                         TextField {
                             id: custom
+                            foreground: root.ink
+                            onActiveFocusChanged: root.reveal(this)
                             visible: root.engine === "Custom"
                             Layout.fillWidth: true
                             maximumLength: 4096
@@ -248,6 +298,8 @@ Item {
                             Layout.fillWidth: true
                             implicitHeight: Style.space(36)
                             titleSize: Style.font.body
+                            foreground: root.ink
+                            onActiveFocusChanged: root.reveal(this)
                             label: strings.t("disable_fullscreen")
                             checked: root.fullscreen
                             onClicked: root.fullscreen = !root.fullscreen
@@ -269,15 +321,17 @@ Item {
                             Layout.fillWidth: true
                             TextField {
                                 id: entry
+                                foreground: root.ink
+                                onActiveFocusChanged: root.reveal(this)
                                 Layout.fillWidth: true
                                 placeholderText: strings.t("class_hint")
-                                onAccepted: root.addClass(text)
+                                onAccepted: root.addClass(text, true)
                                 onTextEdited: root.errorMessage = ""
                             }
                             Control {
                                 text: strings.t("add")
                                 enabled: !!entry.text.trim()
-                                onClicked: root.addClass(entry.text)
+                                onClicked: root.addClass(entry.text, true)
                             }
                         }
                         Repeater {

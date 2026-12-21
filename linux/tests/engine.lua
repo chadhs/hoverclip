@@ -14,7 +14,7 @@ hl = {
   end,
   unbind = function() error("must not unbind shared mouse keys") end,
   dispatch = function(e) events[#events + 1] = e end,
-  dsp = {send_shortcut = function(opts) return opts end, event = function(s) return s end },
+  dsp = {send_key_state = function(opts) return opts end, event = function(s) return s end },
   timer = function(fn, o) timers[o.timeout] = fn end,
   get_cursor_pos = function() return { x = x, y = y } end,
   get_active_window = function() return win end,
@@ -117,7 +117,13 @@ no_inspect(function() click(1); e.confirm(e.serial - 1) end)
 e.edit(e.serial, 1)
 last("edited"); table.remove(events)
 local cut = table.remove(events)
-assert(cut.key=="x" and cut.mods=="CTRL" and cut.window=="address:0xA")
+assert(cut.state=="down" and cut.key=="X" and cut.mods=="CTRL" and cut.window=="address:0xA")
+e.cancel()
+win.address="0xB"
+timers[50]()
+local released=table.remove(events)
+assert(released.key==cut.key and released.mods==cut.mods and released.state=="up" and released.window==cut.window)
+win.address="0xA"
 click(6)
 bindings["mouse:273"](); last("cancel")
 
@@ -213,10 +219,15 @@ current.confirm(current.serial,x+8,y,238,30)
 last("armed")
 x=x+244
 no_inspect(function() click() end)
+current.retain(current.serial)
+no_inspect(function() click() end)
 current.edit(current.serial,0)
 last("edited"); table.remove(events)
 local paste = table.remove(events)
-assert(paste.mods == "CTRL SHIFT" and paste.key=="v" and paste.window=="address:0xC")
+assert(paste.mods == "CTRL SHIFT" and paste.key=="V" and paste.state=="down" and paste.window=="address:0xC")
+timers[50]()
+local up=table.remove(events)
+assert(up.mods==paste.mods and up.key==paste.key and up.state=="up" and up.window==paste.window)
 click(8); arm(current); click(); silent_all(function() current.edit(current.serial,1) end)
 win.class = "chromium"
 click(8); win.address = "0xD"; current.edit(current.serial,0); last("cancel")
@@ -225,5 +236,18 @@ last("edited"); table.remove(events)
 assert(table.remove(events).mods=="CTRL")
 current.stop()
 silent_all(function() click(20); key(88, 0, 1) end)
+timers[50]()
+local final=table.remove(events)
+assert(final.state=="up" and final.window=="address:0xD")
+instance=4; dofile("plugin/engine.lua")
+local unconfigured=__chadhs_hoverpop.current
+silent_all(function() click(10) end)
+unconfigured.renew()
+assert(events[#events]:match("|unconfigured$"))
+unconfigured.configure(1,to_hex("*a*a*a*a*a*a*a*a*a*a*a*a*b,foo**bar"))
+unconfigured.renew()
+assert(events[#events]:match("|configured$"))
+win.class="fooXXbar"; silent_all(function() click(10) end)
+win.class=string.rep("a",100); click(10); last("inspect")
 assert(bindings_ext.omapop)
 print("gesture, exclusion and lifecycle tests passed")

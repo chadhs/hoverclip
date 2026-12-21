@@ -38,6 +38,10 @@ Rectangle {
     border.color: Theme.Color.popups.border
     onItemsChanged: tip = ""
 
+    MouseArea {
+        anchors.fill: parent
+        onClicked: bar.chosen("padding")
+    }
     Row {
         anchors.centerIn: parent
         Repeater {
@@ -64,7 +68,10 @@ Rectangle {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onContainsMouseChanged: bar.tip = containsMouse && !bar.confirming ? modelData.label : ""
+                    onContainsMouseChanged: {
+                        if (containsMouse && !bar.confirming) bar.tip = modelData.label
+                        else if (bar.tip === modelData.label) bar.tip = ""
+                    }
                     onClicked: bar.chosen(modelData.key)
                 }
             }

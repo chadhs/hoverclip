@@ -82,12 +82,31 @@ local function compile_patterns(csv)
   for token in (csv or ""):gmatch("[^,\r\n]+") do
     local trimmed = token:match("^%s*(.-)%s*$"):lower()
     if trimmed ~= "" and #trimmed <= 128 then
-      local escaped = trimmed:gsub("([%(%)%.%%%+%-%?%[%]%^%$])", "%%%1"):gsub("%*", ".*")
-      list[#list + 1] = "^" .. escaped .. "$"
+      list[#list + 1] = trimmed
       if #list >= 128 then break end
     end
   end
   return list
+end
+
+-- Look for each literal run once. Repeated wildcards in user settings
+-- must not trigger exponential Lua pattern matching in the compositor.
+local function wildcard(cls, pattern)
+  local first = pattern:find("*", 1, true)
+  if not first then return cls == pattern end
+  if cls:sub(1, first - 1) ~= pattern:sub(1, first - 1) then return false end
+  local pos = first
+  while true do
+    local next_star = pattern:find("*", first + 1, true)
+    if not next_star then
+      local tail = pattern:sub(first + 1)
+      return pos <= #cls - #tail + 1 and cls:sub(#cls - #tail + 1) == tail
+    end
+    local part = pattern:sub(first + 1, next_star - 1)
+    local found = cls:find(part, pos, true)
+    if not found then return false end
+    pos, first = found + #part, next_star
+  end
 end
 
 local function is_excluded(win)
@@ -96,7 +115,7 @@ local function is_excluded(win)
   local cls = type(win.class) == "string" and win.class:lower() or ""
   if cls ~= "" then
     for _, pat in ipairs(e.config.patterns) do
-      if cls:match(pat) then return true end
+      if wildcard(cls, pat) then return true end
     end
   end
   return false
@@ -108,7 +127,7 @@ local function terminal(win)
   end
   local cls = (win.class or ""):lower()
   for _, pat in ipairs(e.config.terminals) do
-    if cls:match(pat) then return true end
+    if wildcard(cls, pat) then return true end
   end
   return false
 end
@@ -126,7 +145,7 @@ end
 -- An unclean shell exit should also leave the observers inert.
 function e.renew()
   e.expires = os.time() + 30
-  send("ready")
+  send("ready", e.config.ready and "configured" or "unconfigured")
 end
 function e.repair(...)
   for _, index in ipairs({...}) do observe(index) end
@@ -204,7 +223,11 @@ end
 
 function e.release()
   if pressedButton then
-    if pending and inside(pressedButton, hl.get_cursor_pos()) then pending.clicked = true else e.cancel() end
+    if pending and inside(pressedButton, hl.get_cursor_pos()) then
+      pending.clicked = pressedButton
+    else
+      e.cancel()
+    end
     pressedButton = nil
     return
   end
@@ -260,17 +283,31 @@ function e.confirm(serial, x, y, w, h)
   send("armed")
 end
 
+-- QML reports a click on padding or the confirmation label. The surface
+-- remains open, so restore the same hit box without authorizing an edit.
+function e.retain(serial)
+  if current(serial) and pending.clicked then
+    button, pending.clicked = pending.clicked, nil
+  end
+end
+
 function e.edit(serial, cut)
   if not current(serial) then return end
   if not pending.clicked or (cut ~= 0 and cut ~= 1) then e.cancel(); return end
   local target = pending
   e.finish(serial)
   if cut == 1 and target.terminal then return end
-  hl.dispatch(hl.dsp.send_shortcut({
-    mods = target.terminal and "CTRL SHIFT" or "CTRL",
-    key = cut == 1 and "x" or "v",
-    window = "address:" .. target.address
-  }))
+  -- Match Omarchy's clipboard bindings. Separate down/up avoids a
+  -- repeating key. Both events target the same window even after a reload.
+  local address = "address:" .. target.address
+  local mods = target.terminal and "CTRL SHIFT" or "CTRL"
+  local key = cut == 1 and "X" or "V"
+  local function chord(state)
+    return hl.dsp.send_key_state({ mods = mods, key = key, state = state, window = address })
+  end
+  local up = chord("up")
+  hl.dispatch(chord("down"))
+  hl.timer(function() hl.dispatch(up) end, { timeout = 50, type = "oneshot" })
   send("edited")
 end
 

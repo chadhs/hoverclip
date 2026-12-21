@@ -13,6 +13,7 @@ BarWidget {
     function attach() {
         if (service && bar) {
             service.hostBar = bar
+            if (!service.settingsAnchor) service.settingsAnchor = root
             if (root.settings && typeof root.settings === "object") {
                 service.widgetSettings = root.settings
             }

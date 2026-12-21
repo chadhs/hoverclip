@@ -37,7 +37,7 @@ function harness() {
         settings:{}, Web, Actions, terminalClasses:"foot", links:[], searchUrl:"", openQueue:[],
         nextLink:{...timer}, opened:[],
         Date: {now: () => now},
-        pluginId: "io.github.chadhs.hoverpop",
+        pluginId: "io.github.chadhs.hoverpop", settingsAnchor:{},
         defaultExcludedApps: "steam_app_*,gamescope,lutris,heroic",
         maxSelectionChars: 262144,
         shell: {barConfig: {}},
@@ -418,13 +418,44 @@ for (const effect of ["failed","stale","focus"]) {
 }
 console.log("service, primary correlation, exclusions and placement tests passed")
 
+const batch=show("a.org b.org c.org d.org e.org f.org")
+batch.perform("link")
+batch.send("armed")
+batch.perform("open")
+batch.send("press",2,0)
+batch.onPrimaryEvent("data")
+batch.inspectEvent(2)
+batch.onSettle()
+batch.onReadFinished(batch.readers.at(-1),0,false,"second request")
+batch.send("armed",2)
+batch.perform("search")
+while (batch.openQueue.length) batch.launchNext()
+assert.equal(batch.opened.length,7)
+assert.equal(batch.opened[5][1],"https://f.org")
+assert.ok(batch.opened[6][1].endsWith("second%20request"))
+
+const retry=harness()
+retry.send("ready",0,"installed")
+retry.evals.length=0
+retry.send("ready",0,"unconfigured")
+assert.equal(retry.evals.length,1)
+retry.send("ready",0,"configured")
+assert.equal(retry.evals.length,1)
+retry.applyWindowSeed("\t0x1234\n")
+assert.equal(retry.activeAppClass,"")
+assert.equal(retry.activeWindowAddress,"1234")
+retry.route("activewindow","chromium,Sample")
+retry.route("activewindow",",")
+assert.equal(retry.activeAppClass,"")
+assert.ok(retry.wildcardMatch("ab.com.x","a*b.*.x"))
+assert.ok(!retry.wildcardMatch("foobar","foo*oba"))
 // Exercise the panel's actual open/save handlers across a service restart.
 const panelSource = readFileSync("plugin/Panel.qml","utf8")
 function preferences(svc) {
     const context = vm.createContext({
         service:svc, shell:{hide(){}}, Actions, Web, strings:{t:key=>key},
         Qt:{callLater:fn=>fn()}, opened:false, validSearch:true, view:{contentY:0},
-        custom:{text:""}, entry:{text:"",clear(){this.text=""}},
+        provider:{value:""}, custom:{text:""}, entry:{text:"",clear(){this.text=""}},
     })
     vm.runInContext([...panelSource.matchAll(/^    function [^]*?^    }/gm)].map(m=>m[0]).join("\n"),context)
     context.open("")
@@ -473,3 +504,32 @@ assert.equal(panel.errorMessage,"conflict")
 assert.equal(restored.inlineUpdates.length,0)
 assert.match(panelSource,/textFormat: Text.PlainText/)
 console.log("panel persistence, cancellation, validation and concurrent edits passed")
+
+const reload=harness()
+reload.settings=reload.widgetSettings={id:reload.pluginId,searchEngine:"Google",actionOrder:"copy,cut"}
+const edit=preferences(reload)
+edit.engine="Brave"
+edit.open("")
+assert.equal(edit.engine,"Brave")
+edit.entry.text="pending-game"
+edit.addClass("current-game")
+assert.equal(edit.entry.text,"pending-game")
+edit.addClass(edit.entry.text, true)
+assert.equal(edit.entry.text,"")
+reload.settings=reload.widgetSettings={actionOrder:"copy,cut",searchEngine:"Google"}
+edit.save()
+assert.equal(reload.inlineUpdates.length,1)
+assert.equal(reload.widgetSettings.id,undefined)
+edit.engine="Kagi"
+edit.open("")
+assert.equal(edit.provider.value,"Google")
+
+const detached=harness()
+detached.settingsAnchor=null
+detached.hostBar.moduleWidgets=()=>[]
+const guardPanel=preferences(detached)
+assert.equal(guardPanel.opened,false)
+detached.hostBar.moduleWidgets=()=>[{name:"fallback"}]
+guardPanel.open("")
+assert.equal(guardPanel.opened,true)
+assert.equal(detached.settingsAnchor.name,"fallback")
