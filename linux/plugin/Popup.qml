@@ -24,7 +24,9 @@ PanelWindow {
     readonly property int buttonHeight: button.implicitHeight
     readonly property int tipSpace: tip.height + 4
     readonly property bool tipAbove: localY >= tipSpace
-    implicitWidth: Math.max(buttonWidth, tip.width)
+    // Reserve tooltip space before mapping. Resizing on hover can move the
+    // input region out from under the cursor on a compact custom toolbar.
+    implicitWidth: Math.max(buttonWidth, 220)
     implicitHeight: buttonHeight + tipSpace
     margins.left: Math.max(0, Math.min(localX - Math.floor((implicitWidth - buttonWidth) / 2), (screen ? screen.width : implicitWidth) - implicitWidth))
     margins.top: localY - (tipAbove ? tipSpace : 0)

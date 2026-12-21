@@ -533,3 +533,13 @@ detached.hostBar.moduleWidgets=()=>[{name:"fallback"}]
 guardPanel.open("")
 assert.equal(guardPanel.opened,true)
 assert.equal(detached.settingsAnchor.name,"fallback")
+
+// The selected provider can make the tooltip wider than the visible actions.
+// Changing hover must never move the input region beneath a stationary cursor.
+const popup = readFileSync("plugin/Popup.qml","utf8")
+const surfaceWidth = popup.match(/^    implicitWidth: (.*)$/m)[1]
+const dimensions = {buttonWidth:88, tip:{width:14}}
+const before = vm.runInNewContext(surfaceWidth, dimensions)
+dimensions.tip.width = 155
+assert.equal(vm.runInNewContext(surfaceWidth, dimensions),before)
+assert.ok(before>=155)
