@@ -27,3 +27,11 @@ function visible(settings, linkCount, searchable, terminal) {
         return true
     })
 }
+
+function move(list, index, delta) {
+    const next = list.slice()
+    const target = index + delta
+    if (index >= 0 && index < list.length && target >= 0 && target < list.length)
+        next.splice(target, 0, next.splice(index, 1)[0])
+    return next
+}

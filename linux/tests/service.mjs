@@ -37,7 +37,7 @@ function harness() {
         settings:{}, Web, Actions, terminalClasses:"foot", links:[], searchUrl:"", openQueue:[],
         nextLink:{...timer}, opened:[],
         Date: {now: () => now},
-        pluginId: "io.github.chadhs.hoverpop",
+        pluginId: "io.github.chadhs.hoverpop", settingsAnchor:{},
         defaultExcludedApps: "steam_app_*,gamescope,lutris,heroic",
         maxSelectionChars: 262144,
         shell: {barConfig: {}},
@@ -471,3 +471,121 @@ dims.tip.width = 145
 assert.equal(vm.runInNewContext(widthExpr,dims),initialWidth)
 assert.ok(initialWidth>=145)
 console.log("service, primary correlation, exclusions and placement tests passed")
+// Exercise the panel's actual open/save handlers across a service restart.
+const panelSource = readFileSync("plugin/Panel.qml","utf8")
+function preferences(svc) {
+    const context = vm.createContext({
+        service:svc, shell:{hide(){}}, Actions, Web, strings:{t:key=>key},
+        Qt:{callLater:fn=>fn()}, opened:false, validSearch:true, view:{contentY:0},
+        provider:{value:""}, custom:{text:""}, entry:{text:"",clear(){this.text=""}},
+    })
+    vm.runInContext([...panelSource.matchAll(/^    function [^]*?^    }/gm)].map(m=>m[0]).join("\n"),context)
+    context.root = context
+    context.open("")
+    return context
+}
+const prefs = harness()
+prefs.settings = prefs.widgetSettings = {searchEngine:"Bing",terminalClasses:"foot,myterm"}
+prefs.activeAppClass="game"
+let panel = preferences(prefs)
+panel.engine="Kagi"
+panel.close()
+assert.equal(prefs.inlineUpdates.length,0)
+panel.open("")
+assert.equal(panel.engine,"Bing")
+panel.validSearch=false
+panel.save()
+assert.equal(prefs.inlineUpdates.length,0)
+panel.validSearch=true
+panel.order=Actions.move(panel.order,3,-1)
+panel.disabled=["paste"]
+panel.fullscreen=false
+panel.addClass(panel.currentClass)
+panel.addClass("GAME")
+panel.engine="Custom"
+panel.custom.text="https://example.org/?q=***"
+panel.save()
+assert.equal(prefs.inlineUpdates.length,1)
+const persisted = JSON.parse(JSON.stringify(prefs.inlineUpdates[0][1]))
+assert.equal(persisted.terminalClasses,"foot,myterm")
+const restored = harness()
+restored.settings=restored.widgetSettings=persisted
+restored.disableInFullscreen=persisted.disableInFullscreen
+restored.excludedApps=persisted.excludedApps
+panel=preferences(restored)
+assert.equal(panel.order.join(","),"link,search,copy,cut,paste")
+assert.equal(panel.disabled.join(","),"paste")
+assert.equal(panel.engine,"Custom")
+assert.equal(panel.custom.text,"https://example.org/?q=***")
+assert.equal(panel.excluded.length,5)
+assert.equal(panel.fullscreen,false)
+panel.addClass("bad,class")
+assert.equal(panel.errorMessage,"invalid_class")
+restored.settings={searchEngine:"Brave"}
+panel.save()
+assert.equal(panel.errorMessage,"conflict")
+assert.equal(restored.inlineUpdates.length,0)
+assert.match(panelSource,/textFormat: Text.PlainText/)
+
+const reload=harness()
+reload.settings=reload.widgetSettings={id:reload.pluginId,searchEngine:"Google",actionOrder:"copy,cut"}
+const edit=preferences(reload)
+edit.engine="Brave"
+edit.open("")
+assert.equal(edit.engine,"Brave")
+edit.entry.text="pending-game"
+edit.addClass("current-game")
+assert.equal(edit.entry.text,"pending-game")
+edit.addClass(edit.entry.text, true)
+assert.equal(edit.entry.text,"")
+reload.settings=reload.widgetSettings={actionOrder:"copy,cut",searchEngine:"Google"}
+edit.save()
+assert.equal(reload.inlineUpdates.length,1)
+assert.equal(reload.widgetSettings.id,undefined)
+edit.engine="Kagi"
+edit.open("")
+assert.equal(edit.provider.value,"Google")
+
+const detached=harness()
+detached.settingsAnchor=null
+detached.hostBar.moduleWidgets=()=>[]
+const guardPanel=preferences(detached)
+assert.equal(guardPanel.opened,false)
+detached.hostBar.moduleWidgets=()=>[{name:"fallback"}]
+guardPanel.open("")
+assert.equal(guardPanel.opened,true)
+assert.equal(detached.settingsAnchor.name,"fallback")
+
+
+// Saving a built-in provider must not persist a rejected custom URL.
+for (const previous of ["https://example.org/search?q=***", ""]) {
+    for (const rejected of ["https://demo:placeholder@example.org/?q=***", "http://example.org/***", ""]) {
+        const sample = harness()
+        sample.settings = sample.widgetSettings = {searchEngine:"Custom",customSearchURL:previous}
+        const draft = preferences(sample)
+        const binding = panelSource.match(/readonly property bool validSearch: (.*)/)[1]
+        Object.defineProperty(draft, "validSearch", {get(){return vm.runInContext(binding,draft)}})
+        draft.custom.text = rejected
+        assert.equal(draft.validSearch,false)
+        draft.save()
+        assert.equal(sample.inlineUpdates.length,0)
+        draft.engine = "Bing"
+        assert.equal(draft.validSearch,true)
+        draft.save()
+        assert.equal(sample.inlineUpdates[0][1].searchEngine,"Bing")
+        assert.equal(sample.inlineUpdates[0][1].customSearchURL,previous)
+    }
+}
+const failed = harness()
+const pending = preferences(failed)
+pending.entry.text = "unfinished"
+pending.save()
+assert.equal(pending.errorMessage,"unfinished")
+assert.equal(failed.inlineUpdates.length,0)
+pending.entry.clear()
+failed.hostBar.shell.updateEntryInline = () => false
+pending.save()
+assert.equal(pending.errorMessage,"save_failed")
+assert.equal(pending.opened,true)
+assert.equal(failed.widgetSettings,null)
+console.log("panel persistence, cancellation, validation and concurrent edits passed")

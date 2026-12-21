@@ -60,7 +60,15 @@ regular user.
 
 ## Toolbar preferences
 
-HoverPop stores these settings with the widget in Omarchy's shell configuration.
+Click the HoverPop bar icon and choose **Settings…**.  Toggle a row to
+show or hide its action.  Use the arrows to reorder the toolbar.  Choose
+a search provider, add a window class or wildcard, or exclude the application
+that was active when you opened the panel.  **Save** applies the changes to
+all monitors and persists them in Omarchy's shell configuration.  **Cancel**,
+Escape, and outside clicks discard panel edits.  Quick toggles in the bar
+menu still apply immediately.
+
+These settings are also available from the command line.
 For example, to put Copy first, use DuckDuckGo, and hide Paste:
 
 ```sh
